@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.3.1...youtube-ui-tweaks-v1.4.0) (2026-12-09)
+
+
+### Features
+
+* **ads:** hide in-player products overlay ([#30](https://github.com/JanGaida/youtube-ui-tweaks/issues/30)) ([d4c806b](https://github.com/JanGaida/youtube-ui-tweaks/commit/d4c806b9119e30f72079d105d4617f5386ba8d8c))
+* **watch-page:** add expanded cinema-mode player height ([#28](https://github.com/JanGaida/youtube-ui-tweaks/issues/28)) ([0c41a96](https://github.com/JanGaida/youtube-ui-tweaks/commit/0c41a969e5bb5bb682b8b356a77ac58875f4429e))
+
 ## [1.3.1](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.3.0...youtube-ui-tweaks-v1.3.1) (2026-12-09)
 
 
