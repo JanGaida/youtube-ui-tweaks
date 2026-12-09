@@ -71,6 +71,7 @@ duplicating rationale.
 | [0010](../adr/0010-about-tab-changelog-embedded-at-build-time.md)   | About-tab changelog embedded at build time (no runtime fetch) |
 | [0011](../adr/0011-static-text-build-time-base64-encoding.md)       | Build-time Base64 for static text literals                    |
 | [0012](../adr/0012-structured-logging-and-correlation.md)           | Structured logging, correlation IDs, ring buffer, privacy     |
+| [0066](../adr/0066-coverage-badge-release-asset.md)                 | Coverage badge data as a release asset (Vitest json-summary)  |
 
 ## Diagram Conventions (Legend)
 

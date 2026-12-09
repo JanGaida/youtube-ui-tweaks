@@ -18,5 +18,12 @@ export default defineConfig({
         environment: "node",
         include: ["src/**/*.test.ts"],
         setupFiles: ["src/lib/core/__tests__/setup.ts"],
+        coverage: {
+            provider: "v8",
+            reporter: ["text", "json-summary", "html"],
+            reportsDirectory: "coverage",
+            include: ["src/**/*.{ts,svelte}"],
+            exclude: ["src/**/__tests__/**", "src/**/*.d.ts", "src/lib/dev/**"],
+        },
     },
 });

@@ -22,7 +22,6 @@
         "svelte"
     ],
     "scripts": {
-        "dev": "vite",
         "build": "cross-env NODE_ENV=production vite build",
         "build:dev": "cross-env YT_DEV_CAPTURE=1 vite build",
         "install:prod": "node scripts/open-tampermonkey-install.mjs dist/youtube-ui-tweaks.user.js",
@@ -30,8 +29,14 @@
         "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.node.json",
         "test": "vitest run",
         "test:watch": "vitest",
+        "test:coverage": "vitest run --coverage",
         "test:e2e": "playwright test",
         "test:e2e:ui": "playwright test --ui",
+        "screenshots": "playwright test --config e2e/screenshots/playwright.config.ts",
+        "fixtures:capture": "node scripts/fixtures-capture.mjs",
+        "fixtures:serve": "node scripts/fixtures-serve.mjs",
+        "fixtures:check": "node scripts/fixtures-check.mjs",
+        "fixtures:new": "node scripts/fixtures-new.mjs",
         "docs:check": "node scripts/check-docs.mjs",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
@@ -42,6 +47,7 @@
         "@testing-library/jest-dom": "^7.0.0",
         "@tsconfig/svelte": "^5.0.8",
         "@types/node": "^26.1.2",
+        "@vitest/coverage-v8": "4.1.12",
         "cross-env": "^10.1.0",
         "jsdom": "^29.1.1",
         "prettier": "^3.9.6",
