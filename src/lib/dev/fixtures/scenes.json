@@ -687,6 +687,13 @@
             ]
         },
         {
+            "id": "watch-timely-shelf",
+            "label": "Watch — products-in-video overlay (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "User-reported live-DOM snippet; the shopping overlay's appearance is not controllable."
+        },
+        {
             "id": "playables-shelf",
             "label": "Playables Shelf (Bestand)",
             "origin": "captured",

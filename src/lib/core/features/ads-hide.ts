@@ -7,7 +7,7 @@ import { hideAds, restoreAds } from "../ads";
 // MARK: ads-hide feature — promo/shelf CSS, member-only + join-button hiding
 // ─────────────────────────────────────────────────────────────────────────────
 // * Premium ads (banner + watch-sidebar suggestion card) + brand-video promo + big-screen +
-//   discover shelf: pure CSS (display:none !important via :has()).
+//   discover shelf + in-player products overlay: pure CSS (display:none !important).
 // * Membership group: members-only grid items + watch-sidebar lockups are pure CSS :has() on the
 //   ytBadgeShapeCommerce badge class (language-independent); the Join button is pure CSS. The DOM
 //   pass covers only the Shorts shelf (title match) and the member-only shelf text-match fallback
@@ -28,6 +28,8 @@ import { hideAds, restoreAds } from "../ads";
  *   sidebar (purchase/rental CTA module, e.g. "Auf YouTube ansehen").
  * - Partner attribution: the "Vorschlag von …" / "Suggested by …" metadata row in the watch
  *   metadata's always-shown block (row links an internal video).
+ * - Products in video: the in-player shopping timely shelf (`.ytp-timely-shelf-overlay`, e.g.
+ *   "N Produkte im Video") — only that banner, not the featured-product pill.
  * - Membership: members-only grid items + watch-sidebar lockups (`ytBadgeShapeCommerce`) and the
  *   watch-page Join button (`#sponsor-button`).
  * - Discover shelf: `ytd-chips-shelf-with-video-shelf-renderer`.
@@ -153,6 +155,16 @@ function adsCss(slice: unknown): string[] {
             `ytd-watch-metadata ytd-metadata-row-container-renderer #always-shown ytd-metadata-row-renderer:has(a[href^="/watch?v="]), ytd-watch-metadata ytd-metadata-row-container-renderer #always-shown:has(> ytd-metadata-row-renderer:only-child a[href^="/watch?v="]) { display: none !important; }`,
         );
     }
+    if (adsHides(a.promo.mode, a.promo.hideVideoProducts)) {
+        // * Hide the in-player shopping timely shelf ("N Produkte im Video") — the
+        // * .ytp-timely-shelf-overlay wrapper inside #movie_player. The player subtree is
+        // * observer-skipped and churns continuously, so this MUST stay pure CSS (no DOM pass);
+        // * CSS is also re-render-safe.
+        // * Conservative scope: only this banner. The featured-product pill
+        // * (.ytp-featured-product), the shopping cards button and the timely-actions content
+        // * stay untouched.
+        rules.push(`.ytp-timely-shelf-overlay { display: none !important; }`);
+    }
 
     // * Group 3 — Shelves (Discover + Shorts + Gaming).
     if (adsHides(a.shelves.mode, a.shelves.hideDiscoverSection)) {
@@ -258,7 +270,8 @@ function adsRun(ctx: PageCtx): void {
 /**
  * Ads-hide feature: hides Premium ads (banner + watch-sidebar card) + brand-video promo (CSS) +
  * big-screen/promoted shelves (CSS :has) + film purchase/rental offer module (CSS) + partner
- * attribution row (CSS) + discover/gaming/playables/continue-watching/mix shelves (CSS :has) +
+ * attribution row (CSS) + in-player products overlay (CSS) +
+ * discover/gaming/playables/continue-watching/mix shelves (CSS :has) +
  * member-only grid items + watch-sidebar lockups (CSS :has) + inline/recommendation surveys
  * (CSS :has) + shorts shelf + member-only shelves (DOM pass).
  *
@@ -291,6 +304,7 @@ export const adsHideFeature: Feature = {
         "ads.promo.hideBigScreenAds",
         "ads.promo.hideFilmOffers",
         "ads.promo.hideSuggestedBy",
+        "ads.promo.hideVideoProducts",
         "ads.membership.mode",
         "ads.membership.hideMemberOnly",
         "ads.membership.hideMemberButton",

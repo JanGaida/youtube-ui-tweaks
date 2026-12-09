@@ -71,6 +71,7 @@ describe("ads flat → nested migration", () => {
             hideBigScreenAds: true,
             hideFilmOffers: true,
             hideSuggestedBy: true,
+            hideVideoProducts: true,
         });
         expect(result.ads.membership).toEqual({
             mode: "granular",

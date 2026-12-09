@@ -298,6 +298,10 @@ export interface AdsPromoSettings {
     // * Hide the partner attribution row ("Vorschlag von …" / "Suggested by …") in the always-shown
     //   block of the watch metadata (ytd-metadata-row-renderer with an internal video link).
     hideSuggestedBy: boolean;
+    // * Hide the in-player shopping timely shelf ("N Produkte im Video") — the
+    //   .ytp-timely-shelf-overlay wrapper inside #movie_player. Only that banner; the
+    //   featured-product pill and the shopping cards button stay untouched.
+    hideVideoProducts: boolean;
 }
 
 /** Ads group: recommendation shelves (discover, shorts, gaming) — all pure CSS :has(). */
@@ -1549,6 +1553,7 @@ export const DEFAULT_SETTINGS: Settings = {
             hideBigScreenAds: true,
             hideFilmOffers: true,
             hideSuggestedBy: true,
+            hideVideoProducts: true,
         },
         membership: {
             mode: "hide",
