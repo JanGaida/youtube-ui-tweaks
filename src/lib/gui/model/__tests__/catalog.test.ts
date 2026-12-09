@@ -175,7 +175,7 @@ describe("field catalog", () => {
         }
         // ! Deferred to the feature PRs (PR2–PR6): the settings schema lands ahead of the catalog
         //   slice. Each feature PR removes its prefix here together with the catalog entries.
-        const DEFERRED_PREFIXES = ["historyChips.", "channelChips.", "history.", "watchSecondary.", "scrollToast."];
+        const DEFERRED_PREFIXES = ["historyChips.", "channelChips.", "history.", "scrollToast."];
         const missing = [...leafPaths(DEFAULT_SETTINGS)].filter(
             (path) => !covered.has(path) && !DEFERRED_PREFIXES.some((prefix) => path.startsWith(prefix)),
         );

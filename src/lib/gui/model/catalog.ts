@@ -1522,6 +1522,114 @@ export const CATALOG: Catalog = {
                 },
             ],
         },
+        {
+            id: "watch-secondary",
+            toggleKey: "watchSecondary.enabled",
+            fields: [
+                {
+                    path: "watchSecondary.layoutMode",
+                    labelKey: "field.secondaryLayoutMode",
+                    kind: "select",
+                    options: SECONDARY_LAYOUT_MODES,
+                    keywords: [
+                        "spalte",
+                        "layout",
+                        "anordnung",
+                        "column",
+                        "stacked",
+                        "side-by-side",
+                        "tabs",
+                        "tab",
+                        "kommentare",
+                        "comments",
+                        "empfehlungen",
+                        "recommendations",
+                    ],
+                },
+                {
+                    path: "watchSecondary.extrasMode",
+                    labelKey: "field.secondaryExtrasMode",
+                    kind: "select",
+                    options: SECONDARY_EXTRAS_MODES,
+                    // * Extras placement has no meaning outside the tab host.
+                    visibleWhen: { path: "watchSecondary.layoutMode", equals: "tabs" },
+                    keywords: ["chat", "playlist", "extras", "tab"],
+                },
+                {
+                    path: "watchSecondary.width",
+                    labelKey: "field.secondaryWidth",
+                    kind: "stepper",
+                    min: WATCH_SECONDARY_WIDTH_MIN,
+                    step: WATCH_SECONDARY_WIDTH_STEP,
+                    unit: "px",
+                    unitMode: "storage",
+                    units: WATCH_SECONDARY_UNITS,
+                    unitPath: "watchSecondary.widthUnit",
+                    // * A stacked page and the tab host have no column width: the field is
+                    //   hidden, not disabled — an inactive control with a hint was more noise
+                    //   than information.
+                    // * Only the forced two-column layout has a column width; `dynamic`
+                    //   is YouTube-native and applies no width.
+                    visibleWhen: { path: "watchSecondary.layoutMode", equals: "horizontal" },
+                },
+                {
+                    path: "watchSecondary.enforce",
+                    labelKey: "field.secondaryEnforce",
+                    kind: "segmented",
+                    bool: true,
+                    options: STATE_OPTIONS,
+                    keywords: ["gutter", "seitenrand", "padding", "erzwingen", "enforce", "standard", "embed"],
+                },
+                {
+                    path: "watchSecondary.extraWidth",
+                    labelKey: "field.secondaryExtraWidth",
+                    kind: "stepper",
+                    min: WATCH_SECONDARY_EXTRA_WIDTH_MIN,
+                    step: WATCH_SECONDARY_EXTRA_WIDTH_STEP,
+                    unit: "px",
+                    unitMode: "storage",
+                    units: WATCH_SECONDARY_UNITS,
+                    unitPath: "watchSecondary.extraWidthUnit",
+                    keywords: ["breite", "extra", "gutter", "seitenrand", "padding", "viewport", "embed"],
+                },
+                {
+                    path: "watchSecondary.itemCount",
+                    labelKey: "field.secondaryItemCount",
+                    kind: "stepper",
+                    min: WATCH_SECONDARY_ITEM_MIN,
+                    max: WATCH_SECONDARY_ITEM_MAX,
+                    step: 1,
+                    // * The item limit exists only in the stacked/tab layouts; `dynamic`
+                    //   is YouTube-native and `horizontal` keeps the native continuation.
+                    visibleWhen: { path: "watchSecondary.layoutMode", oneOf: ["vertical", "tabs"] },
+                    keywords: ["anzahl", "items", "empfehlungen", "show more", "mehr anzeigen", "limit"],
+                },
+                {
+                    path: "watchSecondary.itemCountMode",
+                    labelKey: "field.secondaryItemCountMode",
+                    kind: "select",
+                    options: GRID_MODES,
+                    visibleWhen: { path: "watchSecondary.layoutMode", oneOf: ["vertical", "tabs"] },
+                    keywords: ["statisch", "dynamisch", "referenz", "responsive"],
+                },
+                {
+                    path: "watchSecondary.itemBaseWidth",
+                    labelKey: "field.secondaryItemBaseWidth",
+                    kind: "stepper",
+                    min: MIN_BASE_WIDTH,
+                    max: MAX_BASE_WIDTH,
+                    step: 40,
+                    unit: "px",
+                    visibleWhen: {
+                        allOf: [
+                            { path: "watchSecondary.layoutMode", oneOf: ["vertical", "tabs"] },
+                            { path: "watchSecondary.itemCountMode", equals: "dynamic" },
+                        ],
+                    },
+                    keywords: ["referenzbreite", "breakpoint", "viewport"],
+                },
+            ],
+        },
     ],
     "ads-promotions": [
         {

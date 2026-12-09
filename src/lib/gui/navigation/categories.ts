@@ -128,7 +128,14 @@ export const CATEGORIES: CategoryDef[] = [
         id: "watch-page",
         labelKey: "cat.watch-page",
         icon: "watch-page",
-        sections: [{ id: "watch-layout", labelKey: "sec.watch-layout", descKey: "sec.watch-layout.desc" }],
+        sections: [
+            { id: "watch-layout", labelKey: "sec.watch-layout", descKey: "sec.watch-layout.desc" },
+            {
+                id: "watch-secondary",
+                labelKey: "sec.watch-secondary",
+                descKey: "sec.watch-secondary.desc",
+            },
+        ],
     },
     {
         id: "ads-promotions",
