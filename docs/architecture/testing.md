@@ -261,14 +261,18 @@ and writes `test-results/history-headings/*.png` for visual inspection (see
 [history-grid.md](history-grid.md)).
 
 **Guide drawer E2E**: `e2e/tests/guide-drawer.spec.ts` route-serves a synthetic YouTube shell
-(`ytd-masthead` 0–56 with `#frosted-glass`, drawer `#contentContainer > #guide-content > #header`
-
-- renderer, and a minimal open/close script that mirrors the user's hamburger) and boots the built
-  userscript with seeded guide settings. It pins the drawer-below-masthead geometry (header
-  `display: none`, renderer top === masthead height, docked z 2015, glass pinned to 56 px) and the
-  float outside-click chain (`elementFromPoint` over the gray area = the extension scrim, a click
-  closes, a panel click keeps it open). It is a geometry/hit-testing harness, not a capture — a
-  static fixture cannot open or close a real drawer.
+that mirrors the live 2026-12-09 geometry (`ytd-masthead` 0–56, drawer at `top: -120px` with
+`#contentContainer { padding-top: 120px }` and `#guide-content > #header` + renderer, plus a
+minimal open/close script) and boots the built userscript with seeded guide settings. Two page
+variants are exercised: `watch` (served at `/watch`, `--ytd-masthead-height: 56px`, no content
+band) and `home` (no variable, 112 px `#frosted-glass`, sticky chip bar at 56–112 px with a
+higher z). It pins the one-offset contract (drawer header `display: none`, scroll viewport top
+=== masthead bottom minus the 1px seam overlap with height === viewport minus that top, first
+entry top within 1px of the masthead bottom, docked z 2015, glass pinned to 56 px), the non-watch
+isolation cap (the chip bar cannot cover the first entry; `watch` emits no cap) and the float
+outside-click chain (`elementFromPoint` over the gray area = the extension scrim, a click
+closes, a panel click keeps it open). It is a geometry/hit-testing harness, not a capture — a
+static fixture cannot open or close a real drawer.
 
 **Grid geometry contract**: `e2e/tests/grid-thumbnail-ratio.spec.ts` drives the synthetic
 `grid-thumbnail-row.fixture.html` (rich-grid + lockup box model whose grid cell is shorter than the
@@ -327,13 +331,13 @@ truncated or over-long token never counts as a request; the hint element is `#yt
 ```mermaid
 flowchart TB
   subgraph Supported["Supported (automated)"]
-    S1[Pure-logic tests — CSS builders, validate, detectPage (node env)]
-    S2[jsdom fixture tests — selectors + feature transforms against captured DOM]
-    S3[Playwright E2E — built userscript + GM polyfill against hosted fixtures]
+    S1["Pure-logic tests — CSS builders, validate, detectPage (node env)"]
+    S2["jsdom fixture tests — selectors + feature transforms against captured DOM"]
+    S3["Playwright E2E — built userscript + GM polyfill against hosted fixtures"]
   end
   subgraph Manual["Manual only (cannot be automated)"]
-    M1[Fixture capture — YouTube bot detection blocks automated capture]
-    M2[Observer firing, live-apply timing; visual layout only via recorded geometry]
+    M1["Fixture capture — YouTube bot detection blocks automated capture"]
+    M2["Observer firing, live-apply timing; visual layout only via recorded geometry"]
   end
 ```
 
@@ -367,7 +371,10 @@ flowchart TB
 
 Verified: 2026-12-09 — unit coverage scope is TypeScript-only (`src/**/*.ts`; Svelte markup
 is E2E-owned and leaves the denominator, same as `redirect-rules` ADR 0048);
-`vitest.config.ts` and ADR 0066 (amendment 2026-12-09) updated.
+`vitest.config.ts` and ADR 0066 (amendment 2026-12-09) updated. Later 2026-12-09: the guide
+drawer spec now serves two page variants (`/watch`, `home`) against the measured live geometry
+and pins the single scroll-viewport offset plus the non-watch chip-bar cap
+(`e2e/tests/guide-drawer.spec.ts`, `src/lib/core/__tests__/guide-css.test.ts`).
 Earlier: 2026-12-07 — new coverage: vertical playlist split (playlist beside metadata via
 marker-scoped grid) in `watch-secondary.dom.test.ts`, `watch-secondary.test.ts`; the
 `watch-flexy-playlist` capture scene + fixture test and
