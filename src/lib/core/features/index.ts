@@ -18,6 +18,7 @@ import { feedChipsFeature } from "./feed-chips";
 import { watchChipsFeature } from "./watch-chips";
 import { startpageGridFeature } from "./startpage-grid";
 import { watchPageFeature } from "./watch-page";
+import { watchSecondaryFeature } from "./watch-secondary";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: Feature registration — registers all built-in features with the registry.
@@ -49,4 +50,5 @@ export function registerAllFeatures(): void {
     registerFeature(watchChipsFeature);
     registerFeature(startpageGridFeature);
     registerFeature(watchPageFeature);
+    registerFeature(watchSecondaryFeature);
 }
