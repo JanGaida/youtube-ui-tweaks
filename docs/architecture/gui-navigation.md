@@ -809,7 +809,7 @@ case in `e2e/tests/start-cards-preview.spec.ts`.
 2026-12-04 amendment (Var 2 — Matte-Verkleinerung): `.yt-tweaks-cat-scene` inset 5 % → 2 %, so the
 scene content covers 96 % of the card media instead of 88 % (`SCENE_TARGET_COVERAGE` /
 `SCENE_INSET_FALLBACK` 0.96 in `fit-scene.ts`; the target 0.96 / 0.96 = 1.0 stays below the
-no-crop clamp). Pixel-identical to var2 of `docs/prototypes/preview-media-matte/index.html`;
+no-crop clamp). Pixel-identical to var2 of the internal (untracked) preview-media-matte prototype;
 pinned by `fit-scene.test.ts` and the safe-area/fit cases in `start-cards-preview.spec.ts`.
 2026-12-05 amendment (Var 2 — Warm): the category-scene palette has three closed red levels —
 base 18 %, light 26 % for the watch-page player and the ads removal field, signal 32 %
@@ -821,5 +821,5 @@ the six remaining chips evenly and gives the active chip the signal level plus a
 label. Pinned by `previews.test.ts` and the start-card e2e suite.
 2026-12-05 amendment (Var 2 — Kontext-Dämpfung): unchanged context moves from 50 % to 35 %
 (`.yt-tweaks-pv-rest`); the three red levels and the neutral ladder are unchanged. Matches
-var2 of `docs/prototypes/preview-signal-contrast/index.html`. Pinned by
+var2 of the internal (untracked) preview-signal-contrast prototype. Pinned by
 `src/lib/gui/shell/previews/__tests__/previews.test.ts`.

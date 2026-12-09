@@ -65,9 +65,9 @@ On tool failure: read the error, understand the cause, fix the root issue before
 
 Architecture docs live in `docs/architecture/` — Mermaid diagrams + prose, one file per
 component. Anchors: `INDEX.md` (reading order, coverage table, diagram legend) ·
-`_template.md` (mandatory doc structure) · `docs/adr/` (decision log, Nygard format) ·
-`npm run docs:check` (docs gate). Methodology: skill `arch-docs` (load it when
-creating, updating, or reviewing architecture docs).
+`_template.md` (mandatory doc structure) · `docs/adr/` (architecture contracts only) ·
+`docs/adr/README.md` (ADR policy) · `npm run docs:check` (docs gate). Methodology: skill
+`arch-docs` (load it when creating, updating, or reviewing architecture docs).
 
 - ALWAYS read the component's doc via `INDEX.md` before working on it — missing doc →
   create from `_template.md` + add the INDEX row
@@ -75,8 +75,18 @@ creating, updating, or reviewing architecture docs).
   assume, NEVER leave stale
 - ALWAYS follow the INDEX.md diagram legend: real grep-verified names, labeled arrows,
   explicit scope boundaries — NEVER invent names, NEVER embed code snippets
-- ALWAYS record a cross-cutting "why" as ONE ADR and link it where needed — NEVER
-  duplicate rationale across docs
+- ADRs are architecture contracts only. Create one ONLY with explicit human approval
+  (approved plan or in-session confirmation), and only when the decision binds multiple
+  modules or a build/release/test/persisted-schema contract and is expensive to reverse.
+  NEVER create an ADR for visual iterations, colors, spacing, control anatomy or copy. One
+  exception: a product-level policy that governs many defaults (ADR 0007).
+- Durable UI/design rules belong in `docs/architecture/design-contracts.md` or the owning
+  component doc — edit those freely, no ADR needed.
+- Change an existing decision by amending its ADR in place: update the normative
+  Decision/Consequences text AND add a dated `**Amendment YYYY-MM-DD — ...**` note. Create
+  a new ADR only when the decision is actually reversed — NEVER leave contradictory body
+  text behind the amendment note.
+- NEVER delete or renumber an ADR without human approval; deleted rationale lives in git.
 - ALWAYS run the docs gate and fix every FAIL finding before declaring a task done —
   NEVER defer doc updates to cleanup
 
@@ -107,4 +117,5 @@ ALWAYS prefer many precise steps over one large — each step MUST be traceable,
   type is hidden — a breaking change needs a visible type (`feat!`/`fix!`)
 - Commits touching release-managed files (versions, marker, release config) MUST be
   changelog-visible (`feat`/`fix`) — rationale:
-  [ADR 0008](docs/adr/0008-release-please-automation-contract.md)
+  [ADR 0008](docs/adr/0008-release-please-automation-contract.md). Release-please's own
+  `chore(main): release X.Y.Z` PR is the one exception: it is the release mechanism.

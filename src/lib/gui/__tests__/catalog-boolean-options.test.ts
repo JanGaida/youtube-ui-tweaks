@@ -27,7 +27,7 @@ describe("catalog boolean option sets", () => {
     const labelFor = (field: FieldDef, value: "true" | "false"): string | undefined =>
         field.options?.find((option) => option.value === value)?.labelKey;
 
-    const POSITIVE_PATHS = ["textShorten.icons.dateIcon"];
+    const POSITIVE_PATHS = ["guide.showFooter", "guide.showMoreButton", "textShorten.icons.dateIcon"];
 
     it.each(POSITIVE_PATHS)("%s uses positive presence options (true = visible)", (path) => {
         const field = findField(path);
@@ -43,6 +43,30 @@ describe("catalog boolean option sets", () => {
         expect(field.bool).toBe(true);
         expect(labelFor(field, "false")).toBe("opt.visible");
         expect(labelFor(field, "true")).toBe("opt.hidden");
+    });
+
+    it("guide.miniGuide.iconOnly keeps hide-semantics (true = text hidden)", () => {
+        expect(labelFor(findField("guide.miniGuide.iconOnly"), "false")).toBe("opt.visible");
+        expect(labelFor(findField("guide.miniGuide.iconOnly"), "true")).toBe("opt.hidden");
+    });
+
+    it.each(["history.showTitleIcon", "history.showDayDivider"])(
+        "%s uses active/inactive state options (true = on)",
+        (path) => {
+            const field = findField(path);
+            expect(field.bool).toBe(true);
+            expect(labelFor(field, "true")).toBe("opt.active");
+            expect(labelFor(field, "false")).toBe("opt.inactive");
+        },
+    );
+
+    it("offers the fixed day-divider palette only while the divider is active", () => {
+        const field = findField("history.dayDividerColor");
+        expect(field.kind).toBe("segmented");
+        expect(field.bool).toBeUndefined();
+        expect(field.options?.map((option) => option.value)).toEqual(["gray", "red"]);
+        expect(field.options?.map((option) => option.labelKey)).toEqual(["opt.youtubeGray", "opt.youtubeRed"]);
+        expect(field.visibleWhen).toEqual({ path: "history.showDayDivider", truthy: true });
     });
 
     it("renders the views icon as a three-state enum (standard / auge / hidden)", () => {

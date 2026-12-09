@@ -391,6 +391,7 @@ describe("field catalog", () => {
             "optsuffix.decimals1",
             "optsuffix.decimals2",
         ]);
+        expect(addenda("guide.width")).toEqual(["(240px)", "(200px)", "(280px)"]);
         expect(addenda("gui.autosaveDelayMs")).toEqual([1000, 2000, 5000]);
     });
 });
@@ -457,6 +458,7 @@ describe("import validation", () => {
             ["styling.masthead.buttonSpacing", "rem"],
             ["styling.masthead.rightSpacing", "rem"],
             ["textShorten.icons.sizeEm", "em"],
+            ["watchSecondary.width", "px"],
         ];
         for (const [path, unit] of expected) {
             const field = byPath.get(path);
@@ -480,6 +482,41 @@ describe("import validation", () => {
         expect(validateFieldValue(hex, "#ff0033")).toBeNull();
     });
 
+    it("validates the secondary-column width as an unbounded unit stepper", () => {
+        const field = byPath.get("watchSecondary.width")!;
+        expect(field.kind).toBe("stepper");
+        expect(field.unit).toBe("px");
+        expect(field.min).toBe(0);
+        expect(field.max).toBeUndefined();
+        expect(field.step).toBe(1);
+        expect(field.unitMode).toBe("storage");
+        expect(field.units).toEqual(["px", "rem", "vw"]);
+        expect(field.unitPath).toBe("watchSecondary.widthUnit");
+        expect(field.unitAlternatives).toBeUndefined();
+        expect(validateFieldValue(field, 0)).toBeNull();
+        expect(validateFieldValue(field, 402)).toBeNull();
+        expect(validateFieldValue(field, 5000)).toBeNull();
+        expect(validateFieldValue(field, -1)).toMatchObject({ code: "min" });
+        expect(validateFieldValue(field, "402")).toEqual({ code: "number" });
+    });
+
+    it("gates the secondary-column width on the arrangement mode", () => {
+        const mode = byPath.get("watchSecondary.layoutMode")!;
+        expect(mode.kind).toBe("select");
+        expect(mode.options?.map((option) => option.value)).toEqual(["dynamic", "vertical", "horizontal", "tabs"]);
+        // * Every option carries a description — mixed coverage weakens palette search.
+        expect(mode.options?.every((option) => option.descKey)).toBe(true);
+        expect(validateFieldValue(mode, "vertical")).toBeNull();
+        expect(validateFieldValue(mode, "tabs")).toBeNull();
+        expect(validateFieldValue(mode, "diagonal")).toEqual({ code: "notOption", params: { value: "diagonal" } });
+
+        const width = byPath.get("watchSecondary.width")!;
+        expect(width.visibleWhen).toEqual({
+            path: "watchSecondary.layoutMode",
+            equals: "horizontal",
+        });
+    });
+
     it("gates the action-bar gap on left alignment", () => {
         const align = byPath.get("watchPage.actionsAlign")!;
         expect(align.kind).toBe("select");
@@ -494,6 +531,48 @@ describe("import validation", () => {
         expect(validateFieldValue(gap, 48)).toBeNull();
         expect(validateFieldValue(gap, 49)).toMatchObject({ code: "max" });
         expect(validateFieldValue(gap, -1)).toMatchObject({ code: "min" });
+    });
+
+    it("shows the extras placement only in the tab view", () => {
+        const extras = byPath.get("watchSecondary.extrasMode")!;
+        expect(extras.kind).toBe("select");
+        expect(extras.options?.map((option) => option.value)).toEqual(["above", "tab"]);
+        expect(extras.options?.every((option) => option.descKey)).toBe(true);
+        expect(extras.visibleWhen).toEqual({ path: "watchSecondary.layoutMode", equals: "tabs" });
+        expect(validateFieldValue(extras, "above")).toBeNull();
+        expect(validateFieldValue(extras, "tab")).toBeNull();
+        expect(validateFieldValue(extras, "below")).toEqual({ code: "notOption", params: { value: "below" } });
+    });
+
+    it("gates the recommendation item limit on the arrangement mode", () => {
+        const count = byPath.get("watchSecondary.itemCount")!;
+        expect(count.kind).toBe("stepper");
+        expect([count.min, count.max, count.step]).toEqual([1, 10, 1]);
+        expect(count.unit).toBeUndefined();
+        expect(count.visibleWhen).toEqual({
+            path: "watchSecondary.layoutMode",
+            oneOf: ["vertical", "tabs"],
+        });
+        expect(validateFieldValue(count, 9)).toBeNull();
+        expect(validateFieldValue(count, 0)).toEqual({ code: "min", params: { min: 1 } });
+        expect(validateFieldValue(count, 11)).toEqual({ code: "max", params: { max: 10 } });
+
+        const mode = byPath.get("watchSecondary.itemCountMode")!;
+        expect(mode.kind).toBe("select");
+        expect(mode.options?.map((option) => option.value)).toEqual(["static", "dynamic"]);
+        expect(mode.visibleWhen).toEqual({
+            path: "watchSecondary.layoutMode",
+            oneOf: ["vertical", "tabs"],
+        });
+
+        const ref = byPath.get("watchSecondary.itemBaseWidth")!;
+        expect(ref.kind).toBe("stepper");
+        expect(ref.visibleWhen).toEqual({
+            allOf: [
+                { path: "watchSecondary.layoutMode", oneOf: ["vertical", "tabs"] },
+                { path: "watchSecondary.itemCountMode", equals: "dynamic" },
+            ],
+        });
     });
 
     it("treats allOf as an AND rule", () => {
@@ -511,6 +590,16 @@ describe("import validation", () => {
         expect(ruleMatches(rule, settings)).toBe(true);
         settings.watchSecondary.layoutMode = "horizontal";
         expect(ruleMatches(rule, settings)).toBe(false);
+    });
+
+    it("validates guide visibility rows as boolean segments", () => {
+        const field = byPath.get("guide.entries.hidden.home")!;
+        expect(field.kind).toBe("segmented");
+        expect(field.bool).toBe(true);
+        expect(field.options?.map((option) => option.value).sort()).toEqual(["false", "true"]);
+        expect(validateFieldValue(field, "yes")).toEqual({ code: "boolean" });
+        expect(validateFieldValue(field, false)).toBeNull();
+        expect(validateFieldValue(field, true)).toBeNull();
     });
 
     it("accepts booleans for boolean segmented fields", () => {
@@ -593,10 +682,28 @@ describe("section body disabling (disabledBy = disabled when matched)", () => {
             }
         }
     });
+
+    it("gates a switch-less guide section on the matched master rule", () => {
+        const section = getSection("guide-sidebar", "guide-ausgeklappt")!;
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.guide.enabled = true;
+        expect(isSectionBodyDisabled(section, settings)).toBe(false);
+        settings.guide.enabled = false;
+        expect(isSectionBodyDisabled(section, settings)).toBe(true);
+    });
+
+    it("keeps inverted group switches independent of the master gate", () => {
+        const section = getSection("guide-sidebar", "guide-group-main")!;
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        // * Stored false (default) = group visible → ON, master enabled → body interactive.
+        expect(isSectionBodyDisabled(section, settings)).toBe(false);
+        settings.guide.entries.groups.hidden = { main: true };
+        expect(isSectionBodyDisabled(section, settings)).toBe(true);
+    });
 });
 
 describe("chip settings scope sections", () => {
-    it("shows the per-surface cards only in separate mode", () => {
+    it("shows the four per-surface cards only in separate mode", () => {
         expect(visibleSections("feed-chips", DEFAULT_SETTINGS).map((section) => section.id)).toEqual([
             "chips-mode",
             "chips-home-scroll",
@@ -652,14 +759,16 @@ describe("chip settings scope sections", () => {
         expect(field?.options?.map((option) => option.value)).toEqual(["separate", "uniform"]);
         expect(isSectionVisible(getSection("feed-chips", "chips-mode")!, DEFAULT_SETTINGS)).toBe(true);
         expect(isSectionVisible(getSection("feed-chips", "chips-home")!, DEFAULT_SETTINGS)).toBe(true);
+        expect(isSectionVisible(getSection("feed-chips", "chips-history")!, DEFAULT_SETTINGS)).toBe(true);
         const uniform = structuredClone(DEFAULT_SETTINGS);
         uniform.chipSettings.mode = "uniform";
         expect(isSectionVisible(getSection("feed-chips", "chips-home")!, uniform)).toBe(false);
+        expect(isSectionVisible(getSection("feed-chips", "chips-history")!, uniform)).toBe(false);
     });
 
     it("exposes exactly the four chip-size presets in order", () => {
         const byPath = new Map(allFieldEntries().map((entry) => [entry.field.path, entry.field]));
-        for (const slice of ["feedChips", "watchChips", "chipSettings.uniform"]) {
+        for (const slice of ["feedChips", "historyChips", "watchChips", "channelChips", "chipSettings.uniform"]) {
             const path = `${slice}.chipSize`;
             const field = byPath.get(path)!;
             expect(field, path).toBeDefined();
@@ -672,7 +781,7 @@ describe("chip settings scope sections", () => {
 
     it("hides the custom chip size stepper unless the size is custom", () => {
         const byPath = new Map(allFieldEntries().map((entry) => [entry.field.path, entry.field]));
-        for (const slice of ["feedChips", "watchChips", "chipSettings.uniform"]) {
+        for (const slice of ["feedChips", "historyChips", "watchChips", "channelChips", "chipSettings.uniform"]) {
             const path = `${slice}.chipSizeCustom`;
             const field = byPath.get(path)!;
             expect(field, path).toBeDefined();

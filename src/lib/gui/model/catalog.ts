@@ -657,7 +657,6 @@ export const CATALOG: Catalog = {
                     options: STATE_OPTIONS,
                     groupKey: "subsec.channel",
                 },
-
                 {
                     path: "styling.menuButton.enabled",
                     labelKey: "field.menuButtonEnabled",

@@ -82,7 +82,7 @@ describe("category scene paint vocabulary", () => {
         expect(readFileSync(new URL("AdsPromotionsPv.svelte", scenesDir), "utf8")).toContain("yt-tweaks-pv-hit-light");
     });
 
-    it("confines the signal step to the active filter chip", () => {
+    it("confines the signal step to the history clock and the active filter chip", () => {
         const signalScenes = scenes.filter((file) =>
             readFileSync(new URL(file, scenesDir), "utf8").includes("yt-tweaks-pv-hit-signal"),
         );
