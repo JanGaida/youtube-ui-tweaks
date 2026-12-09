@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.3.0...youtube-ui-tweaks-v1.3.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **guide:** keep section headers on drawer surfaces and make launcher reversible ([#26](https://github.com/JanGaida/youtube-ui-tweaks/issues/26)) ([6bb9537](https://github.com/JanGaida/youtube-ui-tweaks/commit/6bb953736a4b252971dac27810a9b06a49f371e7))
+
 ## [1.3.0](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.2.0...youtube-ui-tweaks-v1.3.0) (2026-12-09)
 
 
