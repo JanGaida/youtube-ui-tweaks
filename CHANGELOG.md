@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.0](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.2.0...youtube-ui-tweaks-v1.3.0) (2026-12-09)
+
+
+### Features
+
+* **core:** dirty-scope engine and the guide rework ([#18](https://github.com/JanGaida/youtube-ui-tweaks/issues/18)) ([63daf3a](https://github.com/JanGaida/youtube-ui-tweaks/commit/63daf3a17b6499d4e6be3683ba4ea74e480d590c))
+* **custom:** floating scroll toasts ([#22](https://github.com/JanGaida/youtube-ui-tweaks/issues/22)) ([44d5929](https://github.com/JanGaida/youtube-ui-tweaks/commit/44d5929f35606000f13a5bb6a0bc2605680434d5))
+* **gui:** rebuild the settings panel with i18n, autosave and a new shell ([#17](https://github.com/JanGaida/youtube-ui-tweaks/issues/17)) ([8b6898d](https://github.com/JanGaida/youtube-ui-tweaks/commit/8b6898db75c11346ff6361abdb2f08318f4cfcb4))
+* **history:** history card grid and new chip surfaces ([#21](https://github.com/JanGaida/youtube-ui-tweaks/issues/21)) ([bf295b5](https://github.com/JanGaida/youtube-ui-tweaks/commit/bf295b55ff77413940b87215f34b2476c38afe57))
+* **logging:** structured logger, boot hardening, and debug report ([#13](https://github.com/JanGaida/youtube-ui-tweaks/issues/13)) ([40da8de](https://github.com/JanGaida/youtube-ui-tweaks/commit/40da8deea10fdb15b9d44eeb3e40aa490fe89f14))
+* **video-item:** hype, streamed and channel-link badges ([#19](https://github.com/JanGaida/youtube-ui-tweaks/issues/19)) ([29e7ebb](https://github.com/JanGaida/youtube-ui-tweaks/commit/29e7ebb833f751b3e5fa62cea5b8da92b5dbe8cf))
+* **watch-page:** add Super Thanks button hide setting ([#15](https://github.com/JanGaida/youtube-ui-tweaks/issues/15)) ([302294d](https://github.com/JanGaida/youtube-ui-tweaks/commit/302294d05328f84fdd38c94d6e99257b41db1f65))
+* **watch-page:** secondary column layouts ([#20](https://github.com/JanGaida/youtube-ui-tweaks/issues/20)) ([e016c3c](https://github.com/JanGaida/youtube-ui-tweaks/commit/e016c3ca58e665c9b1311b6d6ded4ee0ba88ebce))
+
+
+### Bug Fixes
+
+* **release:** derive the changelog test version from the shipped header ([#24](https://github.com/JanGaida/youtube-ui-tweaks/issues/24)) ([19ca033](https://github.com/JanGaida/youtube-ui-tweaks/commit/19ca03359db7fe926151b89117cf58805504aaca))
+
 ## [1.2.0](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.1.1...youtube-ui-tweaks-v1.2.0) (2026-10-26)
 
 
