@@ -1,5 +1,6 @@
 import type { Component } from "svelte";
 import AdsPromotionsPv from "./AdsPromotionsPv.svelte";
+import CustomPv from "./CustomPv.svelte";
 import FeedChipsPv from "./FeedChipsPv.svelte";
 import GuideSidebarPv from "./GuideSidebarPv.svelte";
 import HistoryPv from "./HistoryPv.svelte";
@@ -26,6 +27,7 @@ export type PreviewCategoryId =
     | "history"
     | "watch-page"
     | "ads-promotions"
+    | "custom"
     | "system";
 
 /** Scene component per navigable category. */
@@ -38,5 +40,6 @@ export const PREVIEWS: Record<PreviewCategoryId, Component> = {
     history: HistoryPv,
     "watch-page": WatchPagePv,
     "ads-promotions": AdsPromotionsPv,
+    custom: CustomPv,
     system: SystemPv,
 };
