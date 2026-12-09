@@ -31,6 +31,11 @@ const SAMPLE = [
     "",
 ].join("\n");
 
+/** Reads a repo-root file relative to this test file (tests run from `src/lib/gui/__tests__`). */
+function readRepoFile(relative: string): string {
+    return readFileSync(fileURLToPath(new URL(`../../../../${relative}`, import.meta.url)), "utf8");
+}
+
 describe("parseChangelog", () => {
     it("parses releases newest-first with typed groups and scopes", () => {
         expect(parseChangelog(SAMPLE)).toEqual([
@@ -172,11 +177,19 @@ describe("parseChangelog", () => {
         ]);
     });
 
-    it("parses the checked-in CHANGELOG.md", () => {
-        const markdown = readFileSync(fileURLToPath(new URL("../../../../CHANGELOG.md", import.meta.url)), "utf8");
-        const entries = parseChangelog(markdown);
+    // ! Never pin a release literal here: release-please bumps CHANGELOG.md and the
+    //   userscript `@version` marker in one commit (ADR 0008), and CI runs on that very
+    //   release PR. The newest entry must match the shipped header instead (ADR 0010).
+    it("parses the checked-in CHANGELOG.md and matches the shipped @version", () => {
+        const entries = parseChangelog(readRepoFile("CHANGELOG.md"));
         expect(entries.length).toBeGreaterThanOrEqual(1);
-        expect(entries[0].version).toBe("1.2.0");
+        expect(entries[0].version).toMatch(/^\d+\.\d+\.\d+$/);
+
+        const headerVersion =
+            readRepoFile("vite.config.ts").match(/version:\s*"([^"]+)",?\s*\/\/ x-release-please-version/)?.[1] ?? "";
+        expect(headerVersion).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(entries[0].version).toBe(headerVersion);
+
         const hasCommitLink = entries[0].groups.some((group) =>
             group.items.some((item) =>
                 item.nodes.some((node) => node.kind === "link" && node.href.includes("/commit/")),
