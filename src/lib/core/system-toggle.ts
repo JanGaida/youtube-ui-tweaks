@@ -2,6 +2,7 @@ import { store } from "../stores/settings.svelte";
 import { currentSettings, startObserver, stopObserver, runAll, applyAllLive } from "./observer";
 import { STYLE_ID } from "./css";
 import { restoreAll } from "./registry";
+import { resetNextCore } from "./next";
 import log, { SCOPES } from "./log";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,6 +51,7 @@ export function applyToggleState(enabled: boolean): void {
         stopObserver();
         const style = document.getElementById(STYLE_ID);
         if (style) style.remove();
+        resetNextCore(true);
         restoreAll();
         log.info(SCOPES.SYSTEM, "tweaks disabled (clean state)");
     }

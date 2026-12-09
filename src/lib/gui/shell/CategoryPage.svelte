@@ -7,6 +7,7 @@
     import Icon from "../components/Icon.svelte";
     import SectionList from "../components/SectionList.svelte";
     import MenubarTab from "../tabs/MenubarTab.svelte";
+    import GuideSidebarTab from "../tabs/GuideSidebarTab.svelte";
     import SystemTab from "../tabs/SystemTab.svelte";
     import { UI_ICONS } from "../icons";
     import { CATEGORIES, type CategoryId } from "../navigation/categories";
@@ -252,6 +253,8 @@
             <div class="yt-tweaks-sections">
                 {#if catId === "menubar"}
                     <MenubarTab />
+                {:else if catId === "guide-sidebar"}
+                    <GuideSidebarTab />
                 {:else if catId === "system"}
                     <SystemTab />
                 {:else}

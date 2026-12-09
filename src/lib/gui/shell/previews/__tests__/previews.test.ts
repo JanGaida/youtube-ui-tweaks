@@ -166,6 +166,7 @@ describe("shared grid video item", () => {
     const gridScenes = [
         "VideoItemPv.svelte",
         "StartpagePv.svelte",
+        "GuideSidebarPv.svelte",
         "AdsPromotionsPv.svelte",
         "MenubarPv.svelte",
         "FeedChipsPv.svelte",

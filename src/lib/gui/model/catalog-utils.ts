@@ -8,6 +8,7 @@ import { LOG_LEVEL_LABELS } from "../../core/log";
 import type { CategoryId } from "../navigation/categories";
 import { CATALOG } from "./catalog";
 import type { CatalogSection, Dependency, FieldDef } from "./field.types";
+import { guideSectionIds } from "./section-order";
 
 /** Reads a dot-path from a plain object. */
 export function getAtPath(obj: unknown, path: string): unknown {
@@ -109,7 +110,28 @@ export function isSectionVisible(section: CatalogSection, settings: Settings): b
 }
 
 /**
+ * Applies the guide card order to the catalog sections.
+ *
+ * Unknown ids in the order source are skipped, exactly like the guide tab skips groups without
+ * a definition — so chip index and scroll-spy cannot show a card that is not rendered.
+ *
+ * @param sections - Catalog sections of the guide category.
+ * @param settings - Live settings.
+ * @returns Sections in rendered card order.
+ */
+function applyGuideOrder(sections: CatalogSection[], settings: Settings): CatalogSection[] {
+    const byId = new Map(sections.map((section) => [section.id, section]));
+    return guideSectionIds(settings).flatMap((id) => {
+        const section = byId.get(id);
+        return section ? [section] : [];
+    });
+}
+
+/**
  * Returns the visible catalog sections of a category, in catalog order.
+ *
+ * `guide-sidebar` follows the rendered group cards instead: its chip index and scroll-spy
+ * share the user-sorted `guide.entries.groups.order`.
  *
  * @param catId    - The category id.
  * @param settings - The live settings object.
@@ -117,7 +139,8 @@ export function isSectionVisible(section: CatalogSection, settings: Settings): b
  */
 export function visibleSections(catId: CategoryId, settings: Settings): CatalogSection[] {
     const sections = CATALOG[catId] ?? [];
-    return sections.filter((section) => isSectionVisible(section, settings));
+    const ordered = catId === "guide-sidebar" ? applyGuideOrder(sections, settings) : sections;
+    return ordered.filter((section) => isSectionVisible(section, settings));
 }
 
 /** All fields of a category in catalog order. */

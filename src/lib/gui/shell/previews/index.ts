@@ -1,6 +1,7 @@
 import type { Component } from "svelte";
 import AdsPromotionsPv from "./AdsPromotionsPv.svelte";
 import FeedChipsPv from "./FeedChipsPv.svelte";
+import GuideSidebarPv from "./GuideSidebarPv.svelte";
 import MenubarPv from "./MenubarPv.svelte";
 import StartpagePv from "./StartpagePv.svelte";
 import SystemPv from "./SystemPv.svelte";
@@ -16,12 +17,20 @@ import WatchPagePv from "./WatchPagePv.svelte";
 
 /** Category ids that own a preview scene (the info surface is not navigable). */
 export type PreviewCategoryId =
-    "video-item" | "menubar" | "feed-chips" | "startpage" | "watch-page" | "ads-promotions" | "system";
+    | "video-item"
+    | "menubar"
+    | "guide-sidebar"
+    | "feed-chips"
+    | "startpage"
+    | "watch-page"
+    | "ads-promotions"
+    | "system";
 
 /** Scene component per navigable category. */
 export const PREVIEWS: Record<PreviewCategoryId, Component> = {
     "video-item": VideoItemPv,
     menubar: MenubarPv,
+    "guide-sidebar": GuideSidebarPv,
     "feed-chips": FeedChipsPv,
     startpage: StartpagePv,
     "watch-page": WatchPagePv,

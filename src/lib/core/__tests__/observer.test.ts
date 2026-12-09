@@ -25,6 +25,11 @@ const mocks = vi.hoisted(() => ({
     injectCSSString: vi.fn(),
     markLayoutDirty: vi.fn(),
     bumpSettingsRevision: vi.fn(),
+    applyNow: vi.fn(),
+    resetNextCore: vi.fn(),
+    scheduleApply: vi.fn(),
+    startNextCore: vi.fn(),
+    stopNextCore: vi.fn(),
     isDebugEnabled: vi.fn(() => false),
 }));
 
@@ -51,6 +56,13 @@ vi.mock("../log", () => ({
 vi.mock("../css", () => ({ injectCSSString: mocks.injectCSSString }));
 vi.mock("../layout-version", () => ({ markLayoutDirty: mocks.markLayoutDirty }));
 vi.mock("../settings-revision", () => ({ bumpSettingsRevision: mocks.bumpSettingsRevision }));
+vi.mock("../next", () => ({
+    applyNow: mocks.applyNow,
+    resetNextCore: mocks.resetNextCore,
+    scheduleApply: mocks.scheduleApply,
+    startNextCore: mocks.startNextCore,
+    stopNextCore: mocks.stopNextCore,
+}));
 
 type ObserverModule = typeof import("../observer");
 
@@ -138,6 +150,7 @@ describe("startObserver / stopObserver", () => {
         expect(captured[0].target).toBe(content);
         expect(captured[0].options).toMatchObject({ childList: true, subtree: true });
         expect(mod.isObserverRunning()).toBe(true);
+        expect(mocks.startNextCore).toHaveBeenCalledTimes(1);
     });
 
     it("falls back to documentElement when #content is absent", () => {
@@ -248,14 +261,16 @@ describe("live-apply dispatch", () => {
         mod.setCurrentSettings(settingsWith(true));
     });
 
-    it("applyAllLive injects CSS", () => {
+    it("applyAllLive injects CSS and reconciles the next core", () => {
         mod.applyAllLive(settingsWith(true));
         expect(mocks.generateCSS).toHaveBeenCalledTimes(1);
         expect(mocks.injectCSSString).toHaveBeenCalledWith("/* css */");
+        expect(mocks.applyNow).toHaveBeenCalledTimes(1);
     });
 
     it("restoreAndRunAll restores, reapplies and re-runs", () => {
         mod.restoreAndRunAll(settingsWith(true));
+        expect(mocks.resetNextCore).toHaveBeenCalledTimes(1);
         expect(mocks.restoreAll).toHaveBeenCalledTimes(1);
         expect(mocks.injectCSSString).toHaveBeenCalledTimes(1);
         expect(mocks.runAll).toHaveBeenCalledTimes(1);
@@ -264,16 +279,19 @@ describe("live-apply dispatch", () => {
     it("scheduleLiveApply with a key delegates to the registry scheduler", () => {
         mod.scheduleLiveApply(settingsWith(true), "styling.titleSize");
         expect(mocks.scheduleLiveApply).toHaveBeenCalledTimes(1);
+        expect(mocks.scheduleApply).toHaveBeenCalledTimes(1);
     });
 
     it("scheduleLiveApply without a key applies everything immediately", () => {
         mod.scheduleLiveApply(settingsWith(true));
         expect(mocks.injectCSSString).toHaveBeenCalledTimes(1);
+        expect(mocks.applyNow).toHaveBeenCalledTimes(1);
     });
 
-    it("flushLiveApply flushes the registry", () => {
+    it("flushLiveApply flushes the registry and reconciles", () => {
         mod.flushLiveApply();
         expect(mocks.flushLiveApply).toHaveBeenCalledTimes(1);
+        expect(mocks.applyNow).toHaveBeenCalledTimes(1);
     });
 
     it("setCurrentSettings updates the page context and bumps the revision", () => {
@@ -308,6 +326,7 @@ describe("PageContext fallbacks", () => {
         const settings = settingsWith(true);
         expect(() => mod.applyAllLive(settings)).not.toThrow();
         expect(mocks.buildPageCtx).toHaveBeenCalledWith(settings);
+        expect(mocks.applyNow).toHaveBeenCalledWith(expect.objectContaining({ settings }));
     });
 
     it("scheduleLiveApply builds an ad-hoc context when getPageCtx throws", () => {

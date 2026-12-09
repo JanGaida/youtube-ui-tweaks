@@ -11,6 +11,7 @@ import type { Catalog, CatalogSection, FieldDef, FieldOption } from "./field.typ
 import { REM_PX_ALTERNATIVE } from "./stepper-units";
 import { SHOW_OPTIONS, STATE_OPTIONS, VISIBILITY_OPTIONS } from "./boolean-options";
 import { CURVE_ICONS } from "../icons";
+import { GUIDE_GROUPS } from "../../core/features/guide-groups";
 import { MAX_BASE_WIDTH, MIN_BASE_WIDTH } from "../../core/features/startpage-grid";
 import {
     CHIP_SIZE_CUSTOM_MAX,
@@ -389,6 +390,23 @@ const mastheadButtonFields: FieldDef[] = MASTHEAD_BUTTONS.map((key) => ({
     labelKey: `field.${key}Button`,
     kind: "segmented",
     options: POSITION,
+}));
+
+const guideGroupSections: CatalogSection[] = GUIDE_GROUPS.map((group) => ({
+    id: `guide-group-${group.id}`,
+    // * Real gate: the group is hidden on YouTube when this flag is true, so the header
+    //   switch is inverted (ON = group visible).
+    toggleKey: `guide.entries.groups.hidden.${group.id}`,
+    toggleInverted: true,
+    disabledBy: { path: "guide.enabled", equals: false },
+    extraPaths: ["guide.entries.order"],
+    fields: group.entryKeys.map((key) => ({
+        path: `guide.entries.hidden.${key}`,
+        labelKey: `field.guideEntry.${key}`,
+        kind: "segmented",
+        bool: true,
+        options: VISIBILITY_OPTIONS,
+    })),
 }));
 
 /**
@@ -1003,7 +1021,143 @@ export const CATALOG: Catalog = {
             ],
         },
     ],
-    "guide-sidebar": [],
+    "guide-sidebar": [
+        {
+            id: "guide-verhalten",
+            // * Guide master gate: consumed by the guide feature (next core).
+            toggleKey: "guide.enabled",
+            toggleLabelKey: "field.guideEnabled",
+            fields: [
+                {
+                    path: "guide.openOnStart",
+                    labelKey: "field.guideOpenOnStart",
+                    kind: "segmented",
+                    bool: true,
+                    options: STATE_OPTIONS,
+                    disabledBy: {
+                        anyOf: [
+                            { path: "guide.surface", notEquals: "drawer-only" },
+                            { path: "guide.launcher", equals: "hidden" },
+                            { path: "guide.presentation", equals: "pinned" },
+                        ],
+                    },
+                },
+                {
+                    path: "guide.surface",
+                    labelKey: "field.guideSurface",
+                    kind: "select",
+                    options: [
+                        o("standard", "opt.guideSurfaceStandard", "optdesc.guideSurfaceStandard"),
+                        o("drawer-only", "opt.guideSurfaceDrawer", "optdesc.guideSurfaceDrawer"),
+                        o("hidden", "opt.guideSurfaceHidden", "optdesc.guideSurfaceHidden"),
+                    ],
+                },
+                {
+                    path: "guide.presentation",
+                    labelKey: "field.guidePresentation",
+                    kind: "select",
+                    options: [
+                        o("docked", "opt.guidePresentationDocked", "optdesc.guidePresentationDocked"),
+                        o("float", "opt.guidePresentationFloat", "optdesc.guidePresentationFloat"),
+                        o("pinned", "opt.guidePresentationPinned", "optdesc.guidePresentationPinned"),
+                    ],
+                    disabledBy: { path: "guide.surface", oneOf: ["standard", "hidden"] },
+                },
+                {
+                    path: "guide.launcher",
+                    labelKey: "field.guideLauncher",
+                    kind: "select",
+                    options: [
+                        o("native", "opt.guideLauncherNative", "optdesc.guideLauncherNative"),
+                        o("hidden", "opt.guideLauncherHidden", "optdesc.guideLauncherHidden"),
+                    ],
+                    disabledBy: {
+                        anyOf: [
+                            { path: "guide.surface", equals: "hidden" },
+                            { path: "guide.presentation", equals: "pinned" },
+                        ],
+                    },
+                },
+            ],
+        },
+        {
+            id: "guide-ausgeklappt",
+            // * No own gate exists — depend on the guide master or a hidden surface.
+            disabledBy: {
+                anyOf: [
+                    { path: "guide.enabled", equals: false },
+                    { path: "guide.surface", equals: "hidden" },
+                ],
+            },
+            fields: [
+                {
+                    path: "guide.width",
+                    labelKey: "field.guideWidth",
+                    kind: "select",
+                    options: [
+                        o("default", "opt.guideWidthDefault", undefined, { labelSuffix: "(240px)" }),
+                        o("compact", "opt.guideWidthCompact", undefined, { labelSuffix: "(200px)" }),
+                        o("large", "opt.guideWidthLarge", undefined, { labelSuffix: "(280px)" }),
+                    ],
+                },
+                {
+                    path: "guide.showFooter",
+                    labelKey: "field.guideShowFooter",
+                    kind: "segmented",
+                    bool: true,
+                    options: SHOW_OPTIONS,
+                },
+            ],
+        },
+        {
+            id: "guide-eingeklappt",
+            disabledBy: { path: "guide.enabled", equals: false },
+            fields: [
+                {
+                    path: "guide.miniGuide.iconOnly",
+                    labelKey: "field.guideMiniText",
+                    kind: "segmented",
+                    bool: true,
+                    options: VISIBILITY_OPTIONS,
+                    disabledBy: { path: "guide.surface", notEquals: "standard" },
+                },
+            ],
+        },
+        {
+            id: "guide-group-order",
+            extraPaths: ["guide.entries.groups.order"],
+            disabledBy: { path: "guide.enabled", equals: false },
+            // * Pure reorder surface: the per-group hide gate lives in each group card header.
+            fields: [],
+        },
+        ...guideGroupSections,
+        {
+            id: "guide-showmore",
+            disabledBy: {
+                anyOf: [
+                    { path: "guide.enabled", equals: false },
+                    { path: "guide.surface", equals: "hidden" },
+                ],
+            },
+            fields: [
+                {
+                    path: "guide.showMoreButton",
+                    labelKey: "field.guideShowMoreButton",
+                    kind: "segmented",
+                    bool: true,
+                    options: SHOW_OPTIONS,
+                },
+                {
+                    path: "guide.showMoreDefault",
+                    labelKey: "field.guideShowMoreDefault",
+                    kind: "segmented",
+                    bool: true,
+                    options: STATE_OPTIONS,
+                    disabledBy: { path: "guide.showMoreButton", equals: false },
+                },
+            ],
+        },
+    ],
     "feed-chips": [
         {
             id: "chips-mode",
