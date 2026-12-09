@@ -968,6 +968,8 @@ export type WatchDescriptionLines = "2" | "3" | "4" | "5";
  * - `chatReplayButton`: replace the chat-replay teaser carousel (`#teaser-carousel`) with an
  *   icon action button after like/dislike that toggles the native chat frame via
  *   `ytd-live-chat-frame#chat.onShowHideChat()` (no own show/hide logic).
+ * - `cinemaExpanded`: force the theater/cinema player height to `calc(100vh - masthead height)`
+ *   (near-fullscreen with the masthead visible); no effect outside theater or in fullscreen.
  */
 export interface WatchPageSettings {
     enabled: boolean;
@@ -981,6 +983,7 @@ export interface WatchPageSettings {
     descriptionClickFold: boolean;
     descriptionLines: WatchDescriptionLines;
     chatReplayButton: boolean;
+    cinemaExpanded: boolean;
 }
 
 /**
@@ -1708,6 +1711,7 @@ export const DEFAULT_SETTINGS: Settings = {
         descriptionClickFold: true,
         descriptionLines: "3",
         chatReplayButton: false,
+        cinemaExpanded: false,
     },
     watchSecondary: {
         enabled: true,

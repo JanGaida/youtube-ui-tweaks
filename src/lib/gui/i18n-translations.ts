@@ -253,6 +253,7 @@ export const TRANSLATIONS = {
         "field.descriptionClickFold": "Klappbare Beschreibung",
         "field.descriptionLines": "Beschreibungszeilen (eingeklappt)",
         "field.chatReplayButton": "Chatwiedergabe als Button",
+        "field.cinemaExpanded": "Kinomodus expanded",
         "field.secondaryLayoutMode": "Anordnung",
         "field.secondaryExtrasMode": "Live-Chat & Playlist",
         "field.secondaryWidth": "Breite der Sekundärspalte",
@@ -1175,6 +1176,8 @@ export const TRANSLATIONS = {
         "fielddesc.watchPage.descriptionLines": "Sichtbare Zeilen der eingeklappten Beschreibung.",
         "fielddesc.watchPage.chatReplayButton":
             "Ersetzt das Panel „Chatwiedergabe nach dem Livestream“ durch einen Icon-Button neben den Bewertungs-Buttons, der den Chat ein- und ausblendet.",
+        "fielddesc.watchPage.cinemaExpanded":
+            "Dehnt den Player im Kino-Modus auf die volle Höhe unter der Kopfleiste aus; außerhalb des Kino-Modus und im Vollbild ohne Wirkung.",
         "fielddesc.watchSecondary.layoutMode":
             "„Dynamisch“ belässt den YouTube-Standard, „Gestapelt“ legt die Empfehlungen unter das Video, „Horizontal“ erzwingt die Zweispalten-Anordnung, „Tab-Ansicht“ bündelt Kommentare und Empfehlungen in Tabs.",
         "fielddesc.watchSecondary.extrasMode":
@@ -1465,6 +1468,7 @@ export const TRANSLATIONS = {
         "field.descriptionClickFold": "Collapsible description",
         "field.descriptionLines": "Description lines (collapsed)",
         "field.chatReplayButton": "Chat replay as button",
+        "field.cinemaExpanded": "Expanded cinema mode",
         "field.secondaryLayoutMode": "Arrangement",
         "field.secondaryExtrasMode": "Live chat & playlist",
         "field.secondaryWidth": "Secondary column width",
@@ -2366,6 +2370,8 @@ export const TRANSLATIONS = {
         "fielddesc.watchPage.descriptionLines": "Visible lines of the collapsed description.",
         "fielddesc.watchPage.chatReplayButton":
             "Replaces the “Chat replay after the livestream” panel with an icon button next to Like/Dislike that toggles the chat.",
+        "fielddesc.watchPage.cinemaExpanded":
+            "Extends the player to the full height below the top bar in cinema mode; no effect outside cinema mode or in fullscreen.",
         "fielddesc.watchSecondary.layoutMode":
             "Dynamic is YouTube's standard with no width or count override. Stacked places the recommendations below the video, Horizontal forces the classic two-column arrangement with your width and resets YouTube's new watch layout, Tabs bundles comments and recommendations below the video.",
         "fielddesc.watchSecondary.extrasMode":

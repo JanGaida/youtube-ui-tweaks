@@ -3,8 +3,8 @@
 > Watch-page (`/watch`) layout tweaks for `ytd-watch-metadata`: action-bar left/right
 > alignment and gap (CSS), hide like-dislike/download/thanks buttons (CSS), hide share/save buttons
 > (locale-aware JS DOM pass), description click-to-fold (JS DOM pass), collapsed-description
-> line count (CSS), and the chat-replay teaser replaced by a native-toggle action button
-> (JS DOM pass + CSS marker).
+> line count (CSS), the chat-replay teaser replaced by a native-toggle action button
+> (JS DOM pass + CSS marker), and the expanded cinema-mode player height (CSS).
 > The Join button moved to the ads-hide membership group. Watch-page only — `ytd-watch-metadata`
 > exists solely on `/watch`. Diagrams depict relationships, structure, and boundaries — no
 > implementation details.
@@ -41,25 +41,27 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph CSS["Pure CSS (re-render-safe, !important)"]
-    C1[hide like/dislike → segmented-like-dislike-button-view-model]
-    C2[hide download button → ytd-download-button-renderer]
-    C3[hide Super Thanks → :has(button[aria-label="Thanks"])]
-    C4[description lines → #snippet max-height]
-    C5[descriptionClickFold hover → #description background themed-color]
-    C6[chat replay teaser → #teaser-carousel marker display:none]
-    C7[action-bar alignment/gap → #top-row justify/flex + actionsGap]
+    C1["hide like/dislike → segmented-like-dislike-button-view-model"]
+    C2["hide download button → ytd-download-button-renderer"]
+    C3["hide Super Thanks → :has(button[aria-label='Thanks'])"]
+    C4["description lines → #snippet max-height"]
+    C5["descriptionClickFold hover → #description background themed-color"]
+    C6["chat replay teaser → #teaser-carousel marker display:none"]
+    C7["action-bar alignment/gap → #top-row justify/flex + actionsGap"]
+    C8["cinema expanded → theater box height + inner video 100%"]
   end
 
   subgraph JS["JS DOM-Pass (locale-aware, observer-backstopped)"]
-    J1[hide share button → aria-label match + marker attr]
-    J2[hide save button → aria-label match + marker attr]
-    J3[descriptionClickFold → document-delegated capture click-listener + synthetic pointer gesture]
-    J4[chat replay teaser → icon action button + native onShowHideChat toggle]
+    J1["hide share button → aria-label match + marker attr"]
+    J2["hide save button → aria-label match + marker attr"]
+    J3["descriptionClickFold → document-delegated capture click-listener + synthetic pointer gesture"]
+    J4["chat replay teaser → icon action button + native onShowHideChat toggle"]
   end
 
   C1 --> YTDOM["ytd-watch-metadata"]
   J1 --> YTDOM
   J4 --> YTDOM
+  C8 --> PlayerBox["theater player (#full-bleed-container)"]
 ```
 
 **Why split**: Share/Save buttons have no stable non-localized class — `aria-label`
@@ -77,7 +79,7 @@ Member/Like/Dislike target stable custom-element/ID selectors → pure CSS.
 ```mermaid
 flowchart LR
   Locale["ctx.locale (de/en/...)"]
-  Locale -->|resolveLabels (fallback: en)| Labels["ACTION_LABELS[locale]"]
+  Locale -->|"resolveLabels (fallback: en)"| Labels["ACTION_LABELS[locale]"]
   Labels --> Share["share: [Teilen] / [Share]"]
   Labels --> Save["save: [Zu Playlist hinzufügen, Speichern] / [Save to playlist, Save]"]
 
@@ -213,20 +215,61 @@ page after SPA navigation.
 
 **Restore**: removes the button, the teaser marker, and the collapse-state listener.
 
+## Cinema Expanded Player Height
+
+```mermaid
+flowchart LR
+  S["watchPage.cinemaExpanded"]
+  Flag["ytTweaksCinemaLastActive (GM key)"]
+  S -->|true| Flag
+  Flag -->|last load was cinema| Pre["set native theater property early"]
+  Flag -->|not cinema| Wait["wait for YouTube theater restore"]
+  Pre --> Gate{"theater and not fullscreen?"}
+  Wait --> Gate
+  Gate -->|yes| Rule["#full-bleed-container height = 100vh - masthead<br/>+ inner video box/video = 100%, object-fit:contain"]
+  Gate -->|no| Native["YouTube-native layout"]
+  Rule --> Box["player fills the area below the masthead; content scrolls below"]
+```
+
+**Scope**: only while the page is in YouTube's theater/cinema mode. The rules are scoped with
+`:is(ytd-watch-flexy, ytd-watch-grid)[theater]:not([fullscreen])`, so the default layout and real
+fullscreen (`F`) stay untouched. Outside theater the stored boolean is inert. Width is left at
+the native full-bleed `100%` — forcing `100vw` could add a horizontal scrollbar when the vertical
+scrollbar is present. Growing the outer `#full-bleed-container` alone leaves the `<video>` small:
+YouTube's player JS sizes the inner `.html5-video-container` and `video.html5-main-video` to the
+old 16:9 pixel area. The feature therefore also forces both to `width/height: 100%` (`left/top: 0`,
+`transform: none`) with `object-fit: contain`, so the video re-fits the taller box; side bars are
+expected when the box is wider than 16:9.
+
+**Pre-apply (no late jump)**: YouTube restores theater mode ~0.5–1 s after load, so the CSS alone
+pops in late. `syncCinemaState` (the watch DOM pass) remembers the last cinema state in the GM key
+`ytTweaksCinemaLastActive` and, when it was cinema, sets the native `theater` property on the
+watch root as soon as it exists — idempotent (no toggle race), so the full-bleed layout and the
+height rule apply on first paint instead of after YouTube's delayed restore. The flag is set when
+theater is observed ON and cleared only on an observed ON→OFF (the user left cinema); the initial
+OFF phase before YouTube restores theater does not clear it. If the property is not writable on a
+layout variant, the assignment is a harmless no-op and YouTube's own restore still applies.
+
+**Why CSS + a tiny DOM pass**: the height rules are static CSS (re-render-safe, removed with the
+setting). The only JS is the per-run pre-apply + flag bookkeeping in the existing watch DOM pass —
+no separate observer, no inline styles, no own show/hide state. Verified live (2026-12-09) that the
+inner-box override re-fits the video and keeps the controls usable.
+
 ## Scope Boundaries
 
 ```mermaid
 flowchart TB
   subgraph Supported["Supported (watch-page)"]
-    A10[Action-bar left/right alignment and gap - CSS]
-    A2[Hide like/dislike - CSS]
-    A3[Hide share - JS pass, locale aria-label map]
-    A4[Hide save - JS pass, locale aria-label map]
-    A5[Hide download - CSS]
-    A8[Hide Super Thanks - CSS :has() on aria-label 'Thanks' (not localized)]
-    A6[Description click-toggle - DOM pass]
-    A7[Description line count - CSS max-height]
-    A9[Chat-replay teaser → icon action button - native onShowHideChat toggle]
+    A10["Action-bar left/right alignment and gap - CSS"]
+    A2["Hide like/dislike - CSS"]
+    A3["Hide share - JS pass, locale aria-label map"]
+    A4["Hide save - JS pass, locale aria-label map"]
+    A5["Hide download - CSS"]
+    A8["Hide Super Thanks - CSS :has() on aria-label 'Thanks' (not localized)"]
+    A6["Description click-toggle - DOM pass"]
+    A7["Description line count - CSS max-height"]
+    A9["Chat-replay teaser → icon action button - native onShowHideChat toggle"]
+    A11["Cinema expanded - theater player height = 100vh - masthead - CSS"]
   end
 
   subgraph NotSupported["Deliberately not supported"]
@@ -235,6 +278,7 @@ flowchart TB
     B3[Animated hover-grow description - over-engineering]
     B4[Hide merch shelf - belongs to ads-promotions]
     B5[Hide Thanks in comments/overflow - not the watch action button]
+    B6[Force theater/cinema mode on or off - user control]
   end
 ```
 
@@ -242,7 +286,8 @@ flowchart TB
 
 - Feature: `src/lib/core/features/watch-page.ts`
 - Settings: `src/lib/core/settings.ts` (`WatchPageSettings.actionsAlign`, default `"right"`;
-  `actionsGap`, default `16`; `chatReplayButton`, default `false`)
+  `actionsGap`, default `16`; `chatReplayButton`, default `false`; `cinemaExpanded`, default
+  `false`)
 - GUI: `src/lib/gui/model/catalog.ts`
 - Tests: `src/lib/core/__tests__/watch-page.test.ts` (action-bar alignment and gap, replay
   toggle, teaser-only lazy frame, restore)
@@ -265,6 +310,14 @@ gate test `src/lib/core/__tests__/no-innerhtml.test.ts` guards production source
 2026-11-29 — S1 restore contract: `removeDescriptionClickFold()` is shared by
 `restoreWatchPage()` and the reconciling off path of `watchPageRun` (feature/toggle off detaches
 the document listener without a reload). Earlier: 2026-11-28 — against `src/lib/core/features/watch-page.ts` (ACTION_LABELS de/en, resolveLabels en fallback, `data-yt-tweaks-watch-hidden` marker, description click-fold guards, `thanksButton` pure-CSS `:has(button[aria-label="Thanks"])` rule — live de-DE DOM 2026-11-13 showed the label is not localized; `chatReplayButton` marker `data-yt-tweaks-chat-teaser`, native `ytd-live-chat-frame#chat.onShowHideChat()`, `yt-chat-collapsed-changed` sync), `src/lib/core/settings.ts` (`WatchPageSettings.thanksButton`, `chatReplayButton` default false), `src/lib/gui/model/catalog.ts` (8 controls), `src/lib/gui/i18n-translations.ts` (`field.thanksButton`, `field.chatReplayButton`, `fielddesc.watchPage.chatReplayButton` de/en) @ working tree (2026-11-28: chat-replay teaser → action button added; 2026-11-22: the Join button moved to the ads-hide membership group — `watchPage.hideMemberButton` removed from settings, catalog, CSS and `liveApplyKeys`; prior: 2026-10-25 ADR 0007 defaults — enabled true, hideMemberButton true, share/save/download "verstecken"; 2026-10-24 meta-split re-check: watch-page untouched; 2026-11-18 — ADR consolidation (links repointed, rules moved to design-contracts.md))
+2026-12-09 — Cinema expanded: `watchPage.cinemaExpanded` (default `false`) emits four
+theater-scoped rules (`:is(ytd-watch-flexy, ytd-watch-grid)[theater]:not([fullscreen])`) forcing
+`#full-bleed-container` to `calc(100vh - var(--ytd-masthead-height, 56px))` plus 100 % heights and
+`object-fit: contain` for the player/video; covered by `src/lib/core/__tests__/watch-page.test.ts`.
+Live theater-DOM check (2026-12-09) confirmed the outer box plus inner `.html5-video-container` /
+`video.html5-main-video` override re-fits the video. Pre-apply (`syncCinemaState`, GM key
+`ytTweaksCinemaLastActive`) sets the native `theater` property early when the last session was
+cinema; `e2e/tests/watch-cinema-expanded.spec.ts` covers the CSS + pre-apply end-to-end.
 
 ## Page Scope
 
