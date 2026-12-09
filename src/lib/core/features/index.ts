@@ -22,6 +22,7 @@ import { startpageGridFeature } from "./startpage-grid";
 import { historyGridFeature } from "./history-grid";
 import { watchPageFeature } from "./watch-page";
 import { watchSecondaryFeature } from "./watch-secondary";
+import { scrollToastFeature } from "./scroll-toast";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: Feature registration — registers all built-in features with the registry.
@@ -57,4 +58,5 @@ export function registerAllFeatures(): void {
     registerFeature(historyGridFeature);
     registerFeature(watchPageFeature);
     registerFeature(watchSecondaryFeature);
+    registerFeature(scrollToastFeature);
 }

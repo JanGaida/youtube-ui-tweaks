@@ -166,6 +166,12 @@ export const CATEGORIES: CategoryDef[] = [
         ],
     },
     {
+        id: "custom",
+        labelKey: "cat.custom",
+        icon: "custom",
+        sections: [{ id: "scroll-toasts", labelKey: "sec.scroll-toasts", descKey: "sec.scroll-toasts.desc" }],
+    },
+    {
         id: "system",
         labelKey: "cat.system",
         icon: "system",

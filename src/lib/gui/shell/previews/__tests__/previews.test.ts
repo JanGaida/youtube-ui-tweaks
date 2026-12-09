@@ -180,7 +180,7 @@ describe("shared grid video item", () => {
     });
 
     it("is not used by the watch rail or the symbolic scenes", () => {
-        for (const file of ["WatchPagePv.svelte", "SystemPv.svelte"]) {
+        for (const file of ["WatchPagePv.svelte", "CustomPv.svelte", "SystemPv.svelte"]) {
             expect(readFileSync(new URL(file, scenesDir), "utf8")).not.toContain("VideoItemShape");
         }
     });
