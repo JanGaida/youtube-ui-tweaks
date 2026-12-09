@@ -1,4 +1,5 @@
 import type { GuideSettings } from "../settings";
+import type { PageType } from "../page";
 import { GUIDE_GROUPS } from "../features/guide-groups";
 import { resolveGuide, type GuidePlan } from "./resolve";
 import { entryHideRule, groupHideRule } from "./entries/selectors";
@@ -33,14 +34,26 @@ const MINI = "ytd-mini-guide-renderer";
 const RENDERER = "ytd-guide-renderer";
 /** YT's native expanded drawer width — used when no preset is selected. */
 const NATIVE_WIDTH_PX = 240;
+/** Masthead band height. YouTube's `--ytd-masthead-height` is page-inconsistent (absent on
+ *  `/`), so the guide owns the literal instead of falling back per page. */
+const MASTHEAD_H = 56;
+/** One-pixel overlap under the masthead: a hard `56` boundary leaves a visible 1px seam
+ *  (background showing through the sub-pixel edge). The panel starts 1px higher, hidden by
+ *  the opaque masthead, so the surface touches it without a line. */
+const SEAM_OVERLAP_PX = 1;
+const GUIDE_TOP_PX = MASTHEAD_H - SEAM_OVERLAP_PX;
+/** The scroller tucks under the masthead by this much so fractional zoom/border rounding cannot
+ *  leave a 1px seam between the masthead and the panel (masthead layer 2020 paints over it). */
+const MASTHEAD_OVERLAP_PX = 1;
 
 /**
  * Builds all guide CSS rules for the current settings.
  *
- * @param g - The guide settings slice.
+ * @param g    - The guide settings slice.
+ * @param page - The detected YouTube page (drawer-cap and page-specific rules).
  * @returns CSS rule strings (empty when the guide feature is disabled).
  */
-export function guideCss(g: GuideSettings): string[] {
+export function guideCss(g: GuideSettings, page: PageType): string[] {
     if (!g.enabled) return [];
     const plan = resolveGuide(g);
     const rules: string[] = [];
@@ -94,15 +107,38 @@ export function guideCss(g: GuideSettings): string[] {
         //   offset exists, and it is YouTube's.
         rules.push(`${DRAWER} #header:has(#guide-button) { display: none !important; }`);
 
+        // ── Scroll viewport: one owned band below the masthead ───────────────
+        // * Live measurement 2026-12-09 (`/` and `/watch`, drawer open): the drawer is shifted
+        //   `-120px` and `#contentContainer` compensates with `padding-top: 120px`, so the first
+        //   entry sits at viewport 0 — behind the 56px masthead. YouTube's net reserve is 0 on
+        //   the current build, not 56.
+        // * The content scroller (`#guide-content`, measured 898px tall = full viewport) also
+        //   ran its scrollbar under the masthead. Moving the box down and capping its height at
+        //   the viewport bottom puts both the first row and the scrollbar at the masthead bottom.
+        // * A hard 56 boundary leaves a 1px seam between masthead and panel (background showing
+        //   through the sub-pixel edge, both pages, 2026-12-09 report). Start the panel 1px
+        //   higher, under the opaque masthead, so the surfaces touch without a line.
+        // ! One offset only: do not also pad the renderer or zero YouTube's `-120`/`120` pair
+        //   (the carrier of the `-120` is unverified; normalizing one half would move the panel
+        //   further behind the masthead).
+        rules.push(
+            `${DRAWER} #guide-content { margin-top: ${GUIDE_TOP_PX}px !important; height: calc(100vh - ${GUIDE_TOP_PX}px) !important; }`,
+        );
+
+        // ── Content stacking cap (non-watch pages) ───────────────────────────
+        // * Home/feed pages own the sticky chip bar in the content layer; without the cap it
+        //   can outrank the drawer and veil the first entry with its 56–112 band. Watch has no
+        //   content-level chip bar. The bar raises itself only once sticky/frosted, so the
+        //   isolation cap keeps every content-level stack below the drawer.
+        if (page !== "watch") {
+            rules.push(`ytd-app:has(${DRAWER}[opened]) ${CONTENT} { isolation: isolate !important; }`);
+        }
+
         // ── Offset / overlay ─────────────────────────────────────────────────
         if (plan.overlay) {
             rules.push(...zeroOffsetRules(`ytd-app`));
             rules.push(`${DRAWER} { z-index: 2010 !important; }`);
-            // * Content stacking cap: YouTube's sticky/frosted chip bar raises itself above the
-            //   content only once it is stuck and can then outrank the drawer. Isolating the
-            //   content carrier keeps every content-level stack below the drawer and scrim,
-            //   without touching the masthead (2020) or the drawer's own z-index.
-            rules.push(`ytd-app:has(${DRAWER}[opened]) ${CONTENT} { isolation: isolate !important; }`);
+            // * The content stacking cap above already covers the chip bar for this surface.
             rules.push(`${DRAWER} #scrim { display: none !important; }`);
             rules.push(...scrimRules());
         } else if (plan.pinned) {
@@ -125,7 +161,7 @@ export function guideCss(g: GuideSettings): string[] {
         //   top at 56–112 (the first entry). Pin it to the masthead height only in this state,
         //   so the drawer top and the chips render like `standard`; closed stays native.
         rules.push(
-            `ytd-app:has(${DRAWER}[opened]) #frosted-glass { height: var(--ytd-masthead-height, 56px) !important; min-height: 0 !important; max-height: var(--ytd-masthead-height, 56px) !important; }`,
+            `ytd-app:has(${DRAWER}[opened]) #frosted-glass { height: ${MASTHEAD_H}px !important; min-height: 0 !important; max-height: ${MASTHEAD_H}px !important; }`,
         );
         // ── Float look ───────────────────────────────────────────────────────
         // * The drawer host fills the viewport, so a background or backdrop-filter on it veils
@@ -140,7 +176,7 @@ export function guideCss(g: GuideSettings): string[] {
                 `${DRAWER}[opened] #contentContainer, ${DRAWER}[opened] #guide-content { background: transparent !important; }`,
             );
             rules.push(
-                `${DRAWER}[opened] ${RENDERER} { background-color: color-mix(in srgb, var(--yt-spec-base-background, #0f0f0f) 75%, transparent) !important; -webkit-backdrop-filter: blur(12px) !important; backdrop-filter: blur(12px) !important; min-height: calc(100vh - var(--ytd-masthead-height, 56px)) !important; }`,
+                `${DRAWER}[opened] ${RENDERER} { background-color: color-mix(in srgb, var(--yt-spec-base-background, #0f0f0f) 75%, transparent) !important; -webkit-backdrop-filter: blur(12px) !important; backdrop-filter: blur(12px) !important; min-height: calc(100vh - ${MASTHEAD_H}px) !important; }`,
             );
             // * Outside-click: the drawer host still spans the whole viewport. With
             //   `pointer-events: auto` it swallows every click before the scrim (z 2009), so
@@ -245,7 +281,7 @@ function offsetRules(scope: string, px: number): string[] {
  */
 function scrimRules(): string[] {
     return [
-        `[${GUIDE_SCRIM_ATTR}] { position: fixed !important; top: var(--ytd-masthead-height, 56px) !important; right: 0 !important; bottom: 0 !important; left: 0 !important; z-index: 2009 !important; background: rgba(0, 0, 0, 0.25) !important; cursor: pointer !important; display: none !important; }`,
+        `[${GUIDE_SCRIM_ATTR}] { position: fixed !important; top: ${MASTHEAD_H}px !important; right: 0 !important; bottom: 0 !important; left: 0 !important; z-index: 2009 !important; background: rgba(0, 0, 0, 0.25) !important; cursor: pointer !important; display: none !important; }`,
         `ytd-app:has(${DRAWER}[opened]) [${GUIDE_SCRIM_ATTR}] { display: block !important; }`,
     ];
 }

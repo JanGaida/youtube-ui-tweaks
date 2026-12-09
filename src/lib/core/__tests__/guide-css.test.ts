@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, type GuideSettings } from "../settings";
+import type { PageType } from "../page";
 import { guideCss } from "../guide/css";
 import { entryHideRule, groupHideRule } from "../guide/entries/selectors";
 
@@ -11,13 +12,13 @@ function guide(overrides: Partial<GuideSettings> = {}): GuideSettings {
     return { ...structuredClone(DEFAULT_SETTINGS.guide), ...overrides };
 }
 
-function css(g: GuideSettings): string {
-    return guideCss(g).join("\n");
+function css(g: GuideSettings, page: PageType = "home"): string {
+    return guideCss(g, page).join("\n");
 }
 
 describe("guideCss surfaces", () => {
     it("emits nothing while the feature is disabled", () => {
-        expect(guideCss(guide({ enabled: false }))).toEqual([]);
+        expect(guideCss(guide({ enabled: false }), "home")).toEqual([]);
     });
 
     it("standard with the native width emits no guide-surface rule", () => {
@@ -86,11 +87,24 @@ describe("guideCss surfaces", () => {
             // * A bare `#guide #header` descendant match also hid collapsible section headers
             //   (e.g. "Mein YouTube") on drawer surfaces (2026-12-09 report).
             expect(out).not.toContain("tp-yt-app-drawer#guide #header {");
-            // * The live drawer already reserves the masthead band; a renderer margin would
-            //   double the offset and leave an empty band above the first entry (2026-12-09).
-            expect(out).not.toContain("margin-top: var(--ytd-masthead-height");
             // * The drawer header is not a masthead clone; the live masthead is never styled here.
             expect(out).not.toContain("tp-yt-app-drawer#guide ytd-masthead");
+        }
+    });
+
+    it("owns exactly one top offset on the scroll viewport (first row + scrollbar)", () => {
+        // * Live measurement 2026-12-09: the native net reserve is 0 and the scroller spans the
+        //   full viewport, so its box (not the renderer content) carries the single 56px band.
+        for (const presentation of ["docked", "float", "pinned"] as const) {
+            const out = css(guide({ surface: "drawer-only", presentation }));
+            expect(out).toContain(
+                "tp-yt-app-drawer#guide #guide-content { margin-top: 55px !important; height: calc(100vh - 55px) !important; }",
+            );
+            expect(out).not.toContain("--ytd-masthead-height");
+            expect(out).not.toContain("ytd-guide-renderer { padding-top");
+        }
+        for (const surface of ["standard", "hidden"] as const) {
+            expect(css(guide({ surface }))).not.toContain("#guide-content { margin-top");
         }
     });
 
@@ -98,7 +112,7 @@ describe("guideCss surfaces", () => {
         for (const surface of ["standard", "hidden"] as const) {
             const out = css(guide({ surface }));
             expect(out).not.toContain("tp-yt-app-drawer#guide #header {");
-            expect(out).not.toContain("margin-top: var(--ytd-masthead-height");
+            expect(out).not.toContain("#guide-content { margin-top");
         }
     });
 
@@ -131,7 +145,7 @@ describe("guideCss surfaces", () => {
 
     it("pins the masthead backdrop for every drawer surface, never for standard/hidden", () => {
         const rule =
-            "ytd-app:has(tp-yt-app-drawer#guide[opened]) #frosted-glass { height: var(--ytd-masthead-height, 56px) !important; min-height: 0 !important; max-height: var(--ytd-masthead-height, 56px) !important; }";
+            "ytd-app:has(tp-yt-app-drawer#guide[opened]) #frosted-glass { height: 56px !important; min-height: 0 !important; max-height: 56px !important; }";
         for (const presentation of ["docked", "float", "pinned"] as const) {
             expect(css(guide({ surface: "drawer-only", presentation }))).toContain(rule);
         }
@@ -139,9 +153,14 @@ describe("guideCss surfaces", () => {
         expect(css(guide({ surface: "hidden" }))).not.toContain("#frosted-glass");
     });
 
-    it("docked does not cap content stacking", () => {
-        const out = css(guide({ surface: "drawer-only", presentation: "docked" }));
-        expect(out).not.toContain("isolation: isolate");
+    it("caps content stacking on non-watch pages for every drawer surface", () => {
+        const cap = "ytd-app:has(tp-yt-app-drawer#guide[opened]) #page-manager { isolation: isolate !important; }";
+        for (const presentation of ["docked", "float", "pinned"] as const) {
+            expect(css(guide({ surface: "drawer-only", presentation }), "home")).toContain(cap);
+            expect(css(guide({ surface: "drawer-only", presentation }), "watch")).not.toContain(cap);
+        }
+        expect(css(guide({ surface: "standard" }))).not.toContain("isolation: isolate");
+        expect(css(guide({ surface: "hidden" }))).not.toContain("isolation: isolate");
     });
 
     it("pinned uses the preset offset permanently", () => {
@@ -178,6 +197,20 @@ describe("guideCss launcher + styling", () => {
         expect(out).toContain("ytd-guide-renderer #footer");
         expect(out).toContain("ytd-guide-entry-renderer#expander-item");
         expect(out).not.toContain(".guide-icon");
+    });
+});
+
+describe("guideCss page awareness", () => {
+    it("emits the same offset rules on watch and home, only the cap differs", () => {
+        const watch = css(guide({ surface: "drawer-only", presentation: "docked" }), "watch");
+        const home = css(guide({ surface: "drawer-only", presentation: "docked" }), "home");
+        const offset =
+            "tp-yt-app-drawer#guide #guide-content { margin-top: 55px !important; height: calc(100vh - 55px) !important; }";
+        expect(watch).toContain(offset);
+        expect(home).toContain(offset);
+        // * Watch has no content-level chip bar; non-watch pages cap the content stack.
+        expect(watch).not.toContain("isolation: isolate");
+        expect(home).toContain("isolation: isolate");
     });
 });
 

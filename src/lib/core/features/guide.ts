@@ -16,7 +16,7 @@ export const guideFeature: FeatureV2 = {
     id: "guide",
     scopes: ["guide", "masthead"],
     active: (ctx) => ctx.settings.guide.enabled,
-    css: (ctx) => guideCss(ctx.settings.guide),
+    css: (ctx) => guideCss(ctx.settings.guide, ctx.page),
     apply: (_scope, ctx) => reconcileGuide(ctx.settings.guide),
     dispose: disposeGuide,
 };
