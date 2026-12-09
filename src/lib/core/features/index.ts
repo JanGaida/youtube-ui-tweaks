@@ -37,26 +37,32 @@ import { scrollToastFeature } from "./scroll-toast";
 export function registerAllFeatures(): void {
     registerFeature(gridStylingFeature);
     registerFeature(autoSyncBadgeFeature);
+    // * hype-badge identifies a DIFFERENT glyph; registration order is cosmetic.
     registerFeature(hypeBadgeFeature);
     registerFeature(dimWatchedFeature);
     registerFeature(previewDelayFeature);
     registerFeature(textShortenFeature);
+    // * streamed MUST run after text-shorten (reads its classification marker).
     registerFeature(streamedFeature);
     // * meta-split MUST run after text-shorten (marker-fallback anchor — see meta-split.ts).
     registerFeature(metaSplitFeature);
+    // * meta-channel-link resolves channel candidates structurally (leading icon) — order is cosmetic.
     registerFeature(metaChannelLinkFeature);
     registerFeature(hideElementsFeature);
     registerFeature(adsHideFeature);
     registerFeature(mastheadCssFeature);
     registerFeature(mastheadButtonsFeature);
+    // * Guide subsystem runs on the next core (dirty-scope routing, reconcile-only).
     registerNextFeature(guideFeature);
     registerFeature(feedChipsFeature);
     registerFeature(historyChipsFeature);
     registerFeature(watchChipsFeature);
     registerFeature(channelChipsFeature);
     registerFeature(startpageGridFeature);
+    // * Watch-history card grid: own PageType `history`, pure CSS, off by default (native list).
     registerFeature(historyGridFeature);
     registerFeature(watchPageFeature);
     registerFeature(watchSecondaryFeature);
+    // * Custom scroll-toast overlay runs on every scrollable page; order is cosmetic.
     registerFeature(scrollToastFeature);
 }

@@ -1,94 +1,76 @@
 <h1 align="center"><a name="youtube-ui-tweaks-icon"><img src="https://cdn.jsdelivr.net/gh/JanGaida/youtube-ui-tweaks@main/src/assets/icon.svg" width="32" alt="YouTube UI Tweaks icon" align="texttop"></a> YouTube UI Tweaks</h1>
 
-> Fine-grained, runtime-based control over the YouTube UI — sidebar, masthead, grid metadata, chip bars, ads, and more. Everything is configurable in an in-page settings panel and applies live, without reloading.
+> A Tampermonkey userscript built with Svelte 5, giving fine-grained control over the YouTube UI — sidebar, header, video cards, chips, ads and more. Everything is set in an in-page panel and applies live, without reloading. Tweaks use scoped CSS (`.yt-tweaks-*`) and targeted DOM passes, so they coexist with other extensions.
 
 <div align="center">
 
-[![Version](https://img.shields.io/github/package-json/v/JanGaida/youtube-ui-tweaks)](https://github.com/JanGaida/youtube-ui-tweaks/releases)
-[![Last commit](https://img.shields.io/github/last-commit/JanGaida/youtube-ui-tweaks)](https://github.com/JanGaida/youtube-ui-tweaks/commits/main)
-[![CI](https://github.com/JanGaida/youtube-ui-tweaks/actions/workflows/ci.yml/badge.svg)](https://github.com/JanGaida/youtube-ui-tweaks/actions/workflows/ci.yml)
-[![Unit Coverage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FJanGaida%2Fyoutube-ui-tweaks%2Freleases%2Flatest%2Fdownload%2Fcoverage-summary.json&query=$.total.lines.pct&suffix=%25&label=Unit%20Coverage&color=blue)](https://github.com/JanGaida/youtube-ui-tweaks/releases)
+[![Version](https://img.shields.io/github/package-json/v/JanGaida/youtube-ui-tweaks?label=Version)](https://github.com/JanGaida/youtube-ui-tweaks/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![⚡ Install via Tampermonkey](https://img.shields.io/badge/%E2%9A%A1_Install_via-Tampermonkey-00485B.svg)](https://github.com/JanGaida/youtube-ui-tweaks/releases/latest/download/youtube-ui-tweaks.user.js)
+[![CI](https://img.shields.io/github/actions/workflow/status/JanGaida/youtube-ui-tweaks/ci.yml?label=CI&branch=main)](https://github.com/JanGaida/youtube-ui-tweaks/actions/workflows/ci.yml)
+[![Unit Coverage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FJanGaida%2Fyoutube-ui-tweaks%2Freleases%2Flatest%2Fdownload%2Fcoverage-summary.json&query=$.total.lines.pct&suffix=%25&label=Unit%20Coverage&color=blue)](https://github.com/JanGaida/youtube-ui-tweaks/releases)
 
 </div>
 
-A Tampermonkey userscript built with Svelte 5 that reshapes YouTube to your taste — hide what you never use, compact what you scan, keep the rest native. Tweaks use scoped CSS (`.yt-tweaks-*`) and targeted DOM mutations, designed to coexist with other extensions.
-
 ## ✨ Features
 
-<details>
-<summary><strong>Scannable video grids</strong> — compact titles & metadata, shortened views & dates</summary>
+<p align="center">
+  <img src="assets/screenshots/settings-start.png" width="720" height="889" alt="Settings panel start page: ten area cards, each with a schematic preview of the YouTube region it tweaks.">
+</p>
 
-- **Styling** — title/metadata size + line-height presets, spacing, alignment, max lines, equal heights
-- **Meta layout** — native flow or split (names / views + date)
-- **Views** — `1,234,567 → 1.2M`; rounding, decimals, suffixes, optional word
-- **Dates** — `4 years ago → 4Y`; per-unit suffixes, optional eye/clock icons
-- **Channel icon** — hide, resize (20–64 px), margin
-- **Menu button** — hide or resize the 3-dot button
-- **Auto-sync badge** — hide, or integrate into the metadata row with a custom divider
-- **Hide elements** — verified badge (extensible group)
-- **Dim watched** — fade thumbnails/text by watch progress and intensity
-- **Preview delay** — add 0–10 s to YouTube's native hover delay
-
-</details>
-
-<details>
-<summary><strong>Your masthead, your buttons</strong> — hide native controls, add up to 8 custom ones</summary>
-
-- Hide hamburger icon, create button, notification, search/mic button; search width 20–80 vw
-- 8 custom buttons (History, Subscriptions, Playlists, Watch later, Liked videos, My videos, Downloads, Settings) — left/right, drag to reorder
-- Spacing/alignment, idle opacity, animation speed
-
-</details>
-
-<details>
-<summary><strong>A sidebar with only what you use</strong> — reorder, hide, resize</summary>
-
-- Modes: native, collapsed (expandable), always hidden
-- Width presets (compact/default/large), icons-only mini-guide
-- Drag to reorder/hide entries and groups; global "Show more" toggle
-
-</details>
-
-<details>
-<summary><strong>Chip bars your way</strong> — recolor, reflow, or hide them</summary>
-
-- Colors: active/inactive presets or hex
-- Layout: native carousel, wrapping stack (watch only), or hidden
-
-</details>
-
-<details>
-<summary><strong>Clutter-free start & watch pages</strong> — grid density, foldable description, hidden distraction buttons</summary>
-
-- Grid columns 1–10 or custom (home, subscriptions, channel)
-- Watch page: hide member, like/dislike, share/save/download; click-to-fold description with line count
-
-</details>
-
-<details>
-<summary><strong>Just videos, no promo noise</strong> — Premium banner, surveys & promo shelves gone</summary>
-
-- **Promo** — Premium banner, big-screen ads, member-only
-- **Shelves** — Discover, Shorts, gaming, dynamic gaming, Playables, Continue Watching
-- **Survey** — inline rating survey
-
-</details>
-
-<details>
-<summary><strong>You stay in control</strong> — kill-switch, anonymize mode, draggable settings panel</summary>
-
-- Kill-switch restores YouTube's native state; settings export/import as JSON
-- Anonymize blurs titles, metadata, thumbnails, avatars, comments, and video
-- Resizable, draggable panel with scroll memory
-- German/English UI, log level, live stats, About tab with changelog
-
-</details>
+<table align="center">
+  <thead>
+    <tr>
+      <th>Panel area</th>
+      <th>What it covers</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/video-item.svg"><img src="assets/icons/light/video-item.svg" height="13" alt=""></picture> Video Card</td>
+      <td>Title and metadata typography, views, dates, badges, watched state and hover preview</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/menubar.svg"><img src="assets/icons/light/menubar.svg" height="13" alt=""></picture> Header</td>
+      <td>Native controls, search width and up to 8 custom shortcuts</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/guide-sidebar.svg"><img src="assets/icons/light/guide-sidebar.svg" height="13" alt=""></picture> Sidebar</td>
+      <td>Native, collapsed or hidden; entries and groups in your order</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/feed-chips.svg"><img src="assets/icons/light/feed-chips.svg" height="13" alt=""></picture> Filter Chips</td>
+      <td>Colors, size, layout or hidden; per page or one shared style for all four chip bars</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/startpage.svg"><img src="assets/icons/light/startpage.svg" height="13" alt=""></picture> Home</td>
+      <td>Grid columns on Home, Subscriptions and Channel, fixed or width-aware</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/history.svg"><img src="assets/icons/light/history.svg" height="13" alt=""></picture> Watch History</td>
+      <td>Rows or card grid, headings, Shorts shelves and the right column</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/watch-page.svg"><img src="assets/icons/light/watch-page.svg" height="13" alt=""></picture> Watch Page</td>
+      <td>Action buttons, description and the related-video side column</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/ads-promotions.svg"><img src="assets/icons/light/ads-promotions.svg" height="13" alt=""></picture> Ads &amp; Promotions</td>
+      <td>Ads, promo shelves, surveys and membership items, all at once or item by item</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/custom.svg"><img src="assets/icons/light/custom.svg" height="13" alt=""></picture> Custom Features</td>
+      <td>Floating top and bottom jump chips: position, size, appearance and behavior</td>
+    </tr>
+    <tr>
+      <td><picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/system.svg"><img src="assets/icons/light/system.svg" height="13" alt=""></picture> System</td>
+      <td>Master switch, anonymize blur, export/import, language and logging</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 📥 Installation
 
-[![⚡ Quick install via Tampermonkey](https://img.shields.io/badge/%E2%9A%A1_Quick_install_via-Tampermonkey-00485B.svg?style=for-the-badge)](https://github.com/JanGaida/youtube-ui-tweaks/releases/latest/download/youtube-ui-tweaks.user.js)
+[![⚡ Quick Install via Tampermonkey](https://img.shields.io/badge/%E2%9A%A1_Quick_Install_via-Tampermonkey-00485B.svg?style=for-the-badge)](https://github.com/JanGaida/youtube-ui-tweaks/releases/latest/download/youtube-ui-tweaks.user.js)
 
 First install [Tampermonkey](https://www.tampermonkey.net/), then use the button above. Open the panel from its menu (_Einstellungen_ / _Settings_); updates are automatic via `updateURL`. No telemetry, no network requests — everything runs locally.
 

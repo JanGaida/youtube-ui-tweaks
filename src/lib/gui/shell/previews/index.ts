@@ -1,4 +1,5 @@
 import type { Component } from "svelte";
+import type { CategoryId } from "../../navigation/categories";
 import AdsPromotionsPv from "./AdsPromotionsPv.svelte";
 import CustomPv from "./CustomPv.svelte";
 import FeedChipsPv from "./FeedChipsPv.svelte";
@@ -18,17 +19,7 @@ import WatchPagePv from "./WatchPagePv.svelte";
 //   state, one outlined change per scene, no text. See design-contracts.md.
 
 /** Category ids that own a preview scene (the info surface is not navigable). */
-export type PreviewCategoryId =
-    | "video-item"
-    | "menubar"
-    | "guide-sidebar"
-    | "feed-chips"
-    | "startpage"
-    | "history"
-    | "watch-page"
-    | "ads-promotions"
-    | "custom"
-    | "system";
+export type PreviewCategoryId = Exclude<CategoryId, "about">;
 
 /** Scene component per navigable category. */
 export const PREVIEWS: Record<PreviewCategoryId, Component> = {

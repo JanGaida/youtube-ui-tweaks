@@ -24,6 +24,8 @@
 - [ ] Title type is `feat`/`fix` if this change must appear in the changelog (ADR 0008)
 - [ ] All local gates above are PASS — a NOT RUN line needs a one-line reason
 - [ ] Architecture docs updated when component behavior changed (AGENTS.md contract)
+- [ ] If this PR adds an ADR: explicit human approval is recorded in the PR
+- [ ] No visual iteration is recorded as an ADR (design rules → `design-contracts.md` / component doc)
 - [ ] CI is green
 
 ## After merge — releasing a version
