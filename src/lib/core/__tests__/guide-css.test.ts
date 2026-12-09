@@ -79,13 +79,16 @@ describe("guideCss surfaces", () => {
         expect(out).not.toMatch(/tp-yt-app-drawer#guide\[opened\] \{ background-color:/);
     });
 
-    it("hides the drawer's own header block and starts the panel below the masthead", () => {
+    it("hides only the drawer's brand header, never the collapsible section headers", () => {
         for (const presentation of ["docked", "float", "pinned"] as const) {
             const out = css(guide({ surface: "drawer-only", presentation }));
-            expect(out).toContain("tp-yt-app-drawer#guide #header { display: none !important; }");
-            expect(out).toContain(
-                "tp-yt-app-drawer#guide ytd-guide-renderer { margin-top: var(--ytd-masthead-height, 56px) !important; }",
-            );
+            expect(out).toContain("tp-yt-app-drawer#guide #header:has(#guide-button) { display: none !important; }");
+            // * A bare `#guide #header` descendant match also hid collapsible section headers
+            //   (e.g. "Mein YouTube") on drawer surfaces (2026-12-09 report).
+            expect(out).not.toContain("tp-yt-app-drawer#guide #header {");
+            // * The live drawer already reserves the masthead band; a renderer margin would
+            //   double the offset and leave an empty band above the first entry (2026-12-09).
+            expect(out).not.toContain("margin-top: var(--ytd-masthead-height");
             // * The drawer header is not a masthead clone; the live masthead is never styled here.
             expect(out).not.toContain("tp-yt-app-drawer#guide ytd-masthead");
         }
@@ -94,7 +97,7 @@ describe("guideCss surfaces", () => {
     it("standard and hidden leave the drawer header untouched (native)", () => {
         for (const surface of ["standard", "hidden"] as const) {
             const out = css(guide({ surface }));
-            expect(out).not.toContain("tp-yt-app-drawer#guide #header");
+            expect(out).not.toContain("tp-yt-app-drawer#guide #header {");
             expect(out).not.toContain("margin-top: var(--ytd-masthead-height");
         }
     });

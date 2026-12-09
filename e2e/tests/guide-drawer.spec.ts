@@ -10,9 +10,19 @@ import { injectGmPolyfill, injectUserscriptAfterLoad } from "../helpers/userscri
  *   renderer top 56, full-viewport drawer host) and owns a minimal open/close script, so the
  *   real extension CSS and the real scrim handler are exercised in a browser. It is a
  *   geometry/hit-testing regression harness, not a YouTube DOM fixture.
+ *
+ * * 2026-12-09 report: the live drawer reserves the masthead band on its own content wrapper,
+ *   so hiding `#header` no longer collapses the panel to 0. The shell keeps `#header` out of
+ *   flow (absolute) so the probe geometry (header 0–56, renderer 56) stays intact while the
+ *   content wrapper keeps the 56 px reserve. The extension must NOT add a second renderer
+ *   margin: reserve 56 + margin 56 pushed the first guide entry to 112 (empty band).
  */
 
 const MASTHEAD_H = 56;
+/** Native section padding allowance between the panel top and its first row. */
+const FIRST_ENTRY_MAX_GAP = 16;
+
+type Presentation = "docked" | "float" | "pinned";
 
 /** Synthetic YouTube shell; `presentation` only seeds the guide settings, not the DOM. */
 function shell(): string {
@@ -31,12 +41,14 @@ function shell(): string {
   tp-yt-app-drawer#guide { position: fixed; inset: 0; z-index: 2000; display: block; background: #0f0f0f; }
   tp-yt-app-drawer#guide:not([opened]) { display: none; }
   #guide #contentContainer { position: absolute; inset: 0; }
-  #guide #guide-content { display: flex; flex-direction: column; }
-  #guide #header { display: flex; height: ${MASTHEAD_H}px; align-items: center; }
-  #guide #header #guide-button { width: 40px; height: 40px; }
+  #guide #guide-content { display: flex; flex-direction: column; padding-top: ${MASTHEAD_H}px; }
+  #guide #guide-content > #header { position: absolute; top: 0; left: 0; right: 0; display: flex; height: ${MASTHEAD_H}px; align-items: center; }
+  #guide #guide-content > #header #guide-button { width: 40px; height: 40px; }
   #guide ytd-topbar-logo-renderer { display: block; height: 20px; }
   #guide ytd-guide-renderer { display: block; }
   #guide ytd-guide-entry-renderer { display: block; height: 40px; }
+  ytd-guide-collapsible-section-entry-renderer { display: block; }
+  ytd-guide-collapsible-section-entry-renderer > #header { display: block; }
   #guide #scrim { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, 0.25); }
   #page-manager { position: relative; min-height: 100%; padding-left: 240px; }
 </style>
@@ -58,6 +70,11 @@ function shell(): string {
         <ytd-guide-renderer>
           <ytd-guide-entry-renderer id="entry-shorts"><a href="/shorts">Shorts</a></ytd-guide-entry-renderer>
           <ytd-guide-entry-renderer id="entry-home"><a href="/">Startseite</a></ytd-guide-entry-renderer>
+          <ytd-guide-collapsible-section-entry-renderer>
+            <div id="header">
+              <ytd-guide-entry-renderer id="header-entry"><a href="/feed/you">Mein YouTube</a></ytd-guide-entry-renderer>
+            </div>
+          </ytd-guide-collapsible-section-entry-renderer>
         </ytd-guide-renderer>
       </div>
     </div>
@@ -88,9 +105,9 @@ function shell(): string {
  * Seeds the guide settings and boots the built userscript on a route-served synthetic page.
  *
  * @param page         - Playwright page.
- * @param presentation - Docked or float.
+ * @param presentation - Docked, float or pinned.
  */
-async function bootSyntheticGuide(page: Page, presentation: "docked" | "float"): Promise<void> {
+async function bootSyntheticGuide(page: Page, presentation: Presentation): Promise<void> {
     await injectGmPolyfill(page);
     await page.route("**/synthetic-guide.html", (route) =>
         route.fulfill({ contentType: "text/html; charset=utf-8", body: shell() }),
@@ -103,7 +120,15 @@ async function bootSyntheticGuide(page: Page, presentation: "docked" | "float"):
                 JSON.stringify(settings),
             );
         },
-        { guide: { enabled: true, surface: "drawer-only", presentation, openOnStart: false } },
+        {
+            guide: {
+                enabled: true,
+                surface: "drawer-only",
+                presentation,
+                openOnStart: false,
+                ...(presentation === "pinned" ? { launcher: "hidden" } : {}),
+            },
+        },
     );
     await injectUserscriptAfterLoad(page, false);
     await expect
@@ -116,6 +141,22 @@ function rendererTop(page: Page): Promise<number> {
     return page.locator("#guide ytd-guide-renderer").evaluate((el) => el.getBoundingClientRect().top);
 }
 
+/** Returns the viewport-relative bottom of the live masthead. */
+function mastheadBottom(page: Page): Promise<number> {
+    return page.locator("ytd-masthead").evaluate((el) => el.getBoundingClientRect().bottom);
+}
+
+/** Returns the top of the first VISIBLE guide entry (height > 0), or NaN. */
+function firstEntryTop(page: Page): Promise<number> {
+    return page.locator("#guide ytd-guide-entry-renderer").evaluateAll((entries) => {
+        for (const entry of entries) {
+            const rect = entry.getBoundingClientRect();
+            if (rect.height > 0) return rect.top;
+        }
+        return Number.NaN;
+    });
+}
+
 /** Reports whether the drawer carries `opened`. */
 function isOpen(page: Page): Promise<boolean> {
     return page.locator("#guide").evaluate((el) => el.hasAttribute("opened"));
@@ -126,7 +167,12 @@ test.describe("guide drawer below the masthead", () => {
         await bootSyntheticGuide(page, "float");
 
         // * The drawer's own brand row is gone; the live masthead is the only top row.
-        await expect(page.locator("#guide #header")).toHaveCSS("display", "none");
+        await expect(page.locator("#guide #guide-content > #header")).toHaveCSS("display", "none");
+        // * Guide section headers are content, not the brand row: they must stay visible.
+        await expect(page.locator("ytd-guide-collapsible-section-entry-renderer > #header")).not.toHaveCSS(
+            "display",
+            "none",
+        );
         expect(await rendererTop(page)).toBeCloseTo(MASTHEAD_H, 0);
 
         // * The 112 px masthead backdrop is pinned so it cannot veil the first entry.
@@ -152,11 +198,51 @@ test.describe("guide drawer below the masthead", () => {
     test("docked: drawer sits below the masthead layer and keeps the native scrim", async ({ page }) => {
         await bootSyntheticGuide(page, "docked");
 
-        await expect(page.locator("#guide #header")).toHaveCSS("display", "none");
+        await expect(page.locator("#guide #guide-content > #header")).toHaveCSS("display", "none");
+        // * Section headers are not the brand row and stay visible on every drawer surface.
+        await expect(page.locator("ytd-guide-collapsible-section-entry-renderer > #header")).not.toHaveCSS(
+            "display",
+            "none",
+        );
         expect(await rendererTop(page)).toBeCloseTo(MASTHEAD_H, 0);
         await expect(page.locator("#guide")).toHaveCSS("z-index", "2015");
         await expect(page.locator("#frosted-glass")).toHaveCSS("height", `${MASTHEAD_H}px`);
         // * Docked keeps YouTube's own scrim (outside-click path stays native).
         await expect(page.locator("#guide #scrim")).not.toHaveCSS("display", "none");
     });
+});
+
+test.describe("first guide entry starts at the drawer top", () => {
+    for (const presentation of ["docked", "float", "pinned"] as const) {
+        test(`${presentation}: no empty band above the first entry`, async ({ page }) => {
+            await bootSyntheticGuide(page, presentation);
+
+            // * Only the live masthead is a brand row; the drawer's cloned header is hidden.
+            await expect(page.locator("#guide #guide-content > #header")).toHaveCSS("display", "none");
+            // * ...but guide section headers are content and must stay visible.
+            await expect(page.locator("ytd-guide-collapsible-section-entry-renderer > #header")).not.toHaveCSS(
+                "display",
+                "none",
+            );
+
+            if (presentation === "pinned") {
+                expect(await isOpen(page)).toBe(true);
+                await expect(page.locator("ytd-masthead #guide-button")).toHaveCSS("display", "none");
+            }
+
+            const masthead = await mastheadBottom(page);
+            const panel = await rendererTop(page);
+            const first = await firstEntryTop(page);
+
+            // * The panel starts at the masthead bottom: exactly one offset, never two.
+            expect(masthead).toBeCloseTo(MASTHEAD_H, 0);
+            expect(panel).toBeCloseTo(masthead, 0);
+
+            // * No empty band: the first row is the panel's first row (native padding allowed).
+            expect(first).not.toBeNaN();
+            expect(first - masthead).toBeGreaterThanOrEqual(0);
+            expect(first - masthead).toBeLessThanOrEqual(FIRST_ENTRY_MAX_GAP);
+            expect(first - panel).toBeLessThanOrEqual(FIRST_ENTRY_MAX_GAP);
+        });
+    }
 });

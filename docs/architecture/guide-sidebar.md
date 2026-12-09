@@ -88,14 +88,19 @@ Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
   `isolation: isolate`. YouTube's home chip bar only raises itself once it is sticky/frosted and
   could otherwise outrank the drawer; the cap keeps every content-level stack below the drawer
   and the scrim without changing the masthead's layer or the drawer's `z-index: 2010`.
-- **Drawer top below the masthead (all drawer surfaces).** The drawer's own header block
-  (`tp-yt-app-drawer#guide #header` = `#guide-button` + `ytd-topbar-logo-renderer`, the drawer's
-  clone of the brand row) is hidden, and the drawer renderer starts at the masthead bottom via
-  `margin-top: var(--ytd-masthead-height, 56px)`. The live `ytd-masthead` is therefore the only
-  top row and renders exactly as configured (the drawer header is not a `ytd-masthead`, so no
-  masthead rule could ever style it). The offset lives on the renderer, never on the drawer host:
-  the host rect is scroll/transform dependent (live probe 2026-12-01: host top -120 while the
-  panel content sits at 0).
+- **Drawer top below the masthead (all drawer surfaces).** The drawer's own brand header block
+  (`tp-yt-app-drawer#guide #header:has(#guide-button)` = `#guide-button` +
+  `ytd-topbar-logo-renderer`, the drawer's clone of the brand row) is hidden. The selector must
+  target the **brand row** specifically: a bare `#guide #header` descendant match also hid every
+  collapsible section header inside the drawer (e.g. "Mein YouTube",
+  `ytd-guide-collapsible-section-entry-renderer > div#header`), which vanished on drawer surfaces
+  while staying visible in `standard` (2026-12-09 report). The live drawer already reserves the
+  masthead band on its content wrapper, so the panel starts at the masthead bottom without an
+  extension offset. Do
+  **not** add a renderer `margin-top`: reserve 56px + margin 56px pushed the first entry to
+  112px with an empty band above it (2026-12-09 report). Exactly one offset exists, and it is
+  YouTube's; the live `ytd-masthead` is the only top row (the drawer header is not a
+  `ytd-masthead`, so no masthead rule could ever style it).
 - **Drawer layer (docked/pinned).** The drawer sits at `z-index: 2015` — below the masthead layer
   (2020), above page content — so the masthead paints the 0–56 band and scrolled guide content
   can never paint over it. Float keeps `z-index: 2010`.
@@ -169,13 +174,19 @@ Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
 
 ## Drawer Top (the live masthead is the only brand row)
 
-- Drawer surfaces hide YouTube's drawer header (`tp-yt-app-drawer#guide #header`). That block is
-  the drawer's own brand row — `#guide-button` plus `ytd-topbar-logo-renderer` (wordmark,
-  country code) — and it is **not** a `ytd-masthead`, so masthead CSS can never restyle it
-  (probe 2026-12-01: `#guide ytd-masthead` does not exist). Keeping it duplicated the top row
-  in docked and ghosted behind the masthead in float.
-- The drawer renderer starts immediately at the masthead bottom, so the first guide entry (e.g.
-  Shorts) is the panel's first row — no empty band, no notch, no header spacer.
+- Drawer surfaces hide YouTube's drawer brand header
+  (`tp-yt-app-drawer#guide #header:has(#guide-button)`). That block is the drawer's own brand
+  row — `#guide-button` plus `ytd-topbar-logo-renderer` (wordmark, country code) — and it is
+  **not** a `ytd-masthead`, so masthead CSS can never restyle it (probe 2026-12-01:
+  `#guide ytd-masthead` does not exist). The `:has(#guide-button)` guard is mandatory: the
+  drawer also contains collapsible section headers with `id="header"` (e.g. "Mein YouTube"),
+  and a bare descendant match hid them too (2026-12-09). Keeping the brand row duplicated the
+  top row in docked and ghosted behind the masthead in float.
+- The live drawer already reserves the masthead band on its content wrapper; hiding the drawer
+  header only removes the duplicate brand row. The extension adds no second offset (no renderer
+  `margin-top`), so the first guide entry (e.g. Shorts) is the panel's first row — no empty
+  band, no notch, no header spacer (2026-12-09 report; pinned by
+  `e2e/tests/guide-drawer.spec.ts` for docked/float/pinned).
 - Only the extension's own masthead bars are hidden inside the drawer (`#yt-tweaks-leftbar`,
   `#yt-tweaks-rightbar`, `#yt-tweaks-homebar`), so their buttons cannot appear twice when YT
   clones the masthead into the drawer.
@@ -188,8 +199,12 @@ Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
 
 - `GuideSidebarTab.svelte` exposes open-on-start, surface, presentation and launcher; the
   presentation control locks while the surface is `standard`/`hidden`, and choosing `pinned`
-  writes `launcher: hidden` (and vice versa). `guide.miniGuide.iconOnly` is only enabled for
-  `standard`.
+  writes `launcher: hidden` (and vice versa). The launcher control stays **enabled while
+  `pinned`**: choosing `native` writes `presentation: docked` in the same click, so hiding the
+  hamburger is reversible in one step instead of requiring a presentation/surface detour
+  (2026-12-09 report). The pinned coupling applies only on `drawer-only`; on `standard`/`hidden`
+  the presentation axis is inert and is never written, so the launcher cannot get locked behind
+  two disabled controls. `guide.miniGuide.iconOnly` is only enabled for `standard`.
 - Group visibility is **one persisted boolean** (`guide.entries.groups.hidden.<id>`) exposed
   through two views of the same store path: the group card's header switch (inverted:
   ON = visible) — a real persisted gate, never for symmetry (see
@@ -262,7 +277,10 @@ flowchart TB
 
 Verified: 2026-12-07 — the `#guide-button` / expander / collapser selector literals are now
 shared constants in `src/lib/core/guide/entries/keys.ts`, consumed by both
-`src/lib/core/guide/css.ts` and `src/lib/core/guide/dom/reconcile.ts` (WART-2). Still valid as of 2026-12-01 (drawer below the masthead +
+`src/lib/core/guide/css.ts` and `src/lib/core/guide/dom/reconcile.ts` (WART-2). 2026-12-09: the
+drawer top offset is native (the content wrapper reserves the masthead band); the renderer
+`margin-top` was removed so the first entry no longer sits 56px too low, and
+`e2e/tests/guide-drawer.spec.ts` pins the first-entry position for docked/float/pinned. Still valid as of 2026-12-01 (drawer below the masthead +
 float outside-click) — against
 `src/lib/core/features/guide.ts`, `src/lib/core/guide/resolve.ts`,
 `src/lib/core/guide/css.ts`, `src/lib/core/guide/dom/reconcile.ts`,
@@ -308,3 +326,12 @@ marker. The drawer header/geometry and float hit-testing are confirmed by the 20
 The expander IDs are confirmed from `src/lib/core/features/guide-groups.ts` (IDs on
 `ytd-guide-entry-renderer`, not on the anchor); a freshly captured `guide-full` fixture must
 still confirm them.
+
+2026-12-09 (bug fixes, verified against the working tree and pinned by the synthetic E2E shell):
+the drawer brand-header rule is narrowed to `#header:has(#guide-button)`, so collapsible section
+headers (e.g. "Mein YouTube") stay visible on every drawer surface
+(`src/lib/core/guide/css.ts`, `src/lib/core/__tests__/guide-css.test.ts`,
+`e2e/tests/guide-drawer.spec.ts`); the launcher control stays enabled while `pinned`, `native`
+exits `pinned` to `docked`, and the pinned coupling only applies on `drawer-only` — on
+`standard`/`hidden` the presentation axis is never written (`src/lib/gui/tabs/GuideSidebarTab.svelte`,
+`src/lib/gui/model/catalog.ts`, `e2e/tests/guide-section-toggles.spec.ts`).

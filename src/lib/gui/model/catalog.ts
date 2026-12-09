@@ -1089,12 +1089,8 @@ export const CATALOG: Catalog = {
                         o("native", "opt.guideLauncherNative", "optdesc.guideLauncherNative"),
                         o("hidden", "opt.guideLauncherHidden", "optdesc.guideLauncherHidden"),
                     ],
-                    disabledBy: {
-                        anyOf: [
-                            { path: "guide.surface", equals: "hidden" },
-                            { path: "guide.presentation", equals: "pinned" },
-                        ],
-                    },
+                    // * Stay interactive while pinned: choosing native exits pinned to docked.
+                    disabledBy: { path: "guide.surface", equals: "hidden" },
                 },
             ],
         },

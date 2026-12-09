@@ -67,7 +67,10 @@
     const launcher = $derived(String(store.getByPath("guide.launcher") ?? "native"));
     const drawerSurface = $derived(surface === "drawer-only");
     const presentationLocked = $derived(!drawerSurface);
-    const launcherLocked = $derived(surface === "hidden" || presentation === "pinned");
+    /* * The launcher control stays interactive while `pinned`: choosing `native` exits the
+         pinned presentation in the same click (see onLauncherChange), so hiding the hamburger
+         is never a dead-end that requires reverting presentation/surface first. */
+    const launcherLocked = $derived(surface === "hidden");
     const openOnStartLocked = $derived(surface !== "drawer-only" || launcher === "hidden" || presentation === "pinned");
     const showMoreButton = $derived(store.getByPath("guide.showMoreButton") !== false);
     const showMoreLocked = $derived(!showMoreButton);
@@ -170,6 +173,10 @@
     }
 
     function onLauncherChange(value: string | number | boolean): void {
+        /* * The pinned coupling only exists on drawer surfaces. `standard`/`hidden` ignore
+             the presentation axis, so writing it there would lock the launcher with no way
+             back (both controls disabled). */
+        if (String(store.getByPath("guide.surface")) !== "drawer-only") return;
         if (value === "hidden" && String(store.getByPath("guide.presentation")) !== "pinned") {
             store.setByPath("guide.presentation", "pinned");
         }
