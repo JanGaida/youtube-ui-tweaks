@@ -252,8 +252,10 @@ flowchart LR
   `presentation` (`docked|float|pinned`), `launcher` (`native|hidden`) and `openOnStart`;
   `resolveGuide()` yields one `GuidePlan`. Owner: [guide-sidebar.md](guide-sidebar.md).
 - `standard` ignores presentation; `hidden` forces `launcher: hidden`; drawer surfaces have
-  `launcher: hidden` iff `presentation: pinned`. No FSM or snapshot. Owner:
-  [guide-sidebar.md](guide-sidebar.md).
+  `launcher: hidden` iff `presentation: pinned`. No FSM or snapshot. The GUI keeps the launcher
+  reversible: while `pinned` the launcher control stays enabled and selecting `native` writes
+  `presentation: docked`; the pin coupling is only written on `drawer-only`, never on
+  `standard`/`hidden` (2026-12-09). Owner: [guide-sidebar.md](guide-sidebar.md).
 - Non-standard surfaces zero the native mini-guide width and content padding; the single
   offset is `#page-manager` `padding-left`. Width has one owner: `--app-drawer-width`.
   Owner: [guide-sidebar.md](guide-sidebar.md).
@@ -263,12 +265,18 @@ flowchart LR
   host; content, chips and masthead outside the panel stay un-veiled. The full-viewport drawer
   host passes pointer events while open (`pointer-events: none`, panel `auto`) so the scrim — not
   the transparent host — receives outside clicks. Owner: [guide-sidebar.md](guide-sidebar.md).
-- Every drawer surface starts the guide panel below the masthead and hides the drawer's own
-  brand header (`#guide #header`): the live `ytd-masthead` is the only top row. Docked/pinned sit
-  at drawer `z-index` 2015 (below the masthead layer), and while `#guide[opened]` the 112 px
-  masthead backdrop `#frosted-glass` is pinned to the masthead height so it cannot veil the first
-  entry (or, on float, the isolation-capped chip bar). Hide only cloned `#yt-tweaks-*bar`
-  elements inside the drawer. Owner: [guide-sidebar.md](guide-sidebar.md).
+- Every drawer surface hides the drawer's own brand header
+  (`#guide #header:has(#guide-button)`): the live `ytd-masthead` is the only top row. The
+  selector must target the brand row, not every `#header` descendant — the drawer also contains
+  collapsible section headers with `id="header"` (e.g. "Mein YouTube"), which must stay visible
+  (2026-12-09). The live drawer already reserves the masthead band, so the
+  panel starts at the masthead bottom with exactly ONE offset — never add a second renderer
+  `margin-top` (reserve 56 + margin 56 left an empty band above the first entry, 2026-12-09).
+  Docked/pinned sit at drawer `z-index` 2015 (below the masthead layer), and while
+  `#guide[opened]` the 112 px masthead backdrop `#frosted-glass` is pinned to the masthead height
+  so it cannot veil the first entry (or, on float, the isolation-capped chip bar). Hide only
+  cloned `#yt-tweaks-*bar` elements inside the drawer. Owner:
+  [guide-sidebar.md](guide-sidebar.md).
 
 ## Masthead and badges
 
@@ -488,7 +496,13 @@ right:-10px`); position overrides are absolute top/bottom offsets with a host-qu
 
 Verified: 2026-12-07 — payload migrations are shared via `migrateStoredPayload()` on
 load/import/adopt; CSS-feeding numeric leaves (incl. the anonymize blur) are clamped at the
-boundary and leaf type conflicts fall back to the default. Still valid as of 2026-12-05 —
+boundary and leaf type conflicts fall back to the default. 2026-12-09: the drawer top offset is
+native and exactly one; the renderer `margin-top` was removed so the first entry no longer sits
+56px too low, pinned by `e2e/tests/guide-drawer.spec.ts`. 2026-12-09 (later): the drawer
+brand-header hide rule is narrowed to `#header:has(#guide-button)` so collapsible section headers
+(e.g. "Mein YouTube") stay visible on drawer surfaces; the launcher control stays enabled while
+`pinned` (`native` exits to `docked`), and the pin coupling is only written on `drawer-only`
+(pinned by `e2e/tests/guide-section-toggles.spec.ts`). Still valid as of 2026-12-05 —
 guide drawer starts the panel below the masthead, hides the drawer's own
 brand header, lowers docked/pinned to z 2015, pins `#frosted-glass` on every drawer surface while
 open, and makes the float host pass outside clicks to the scrim (owner:

@@ -83,13 +83,16 @@ export function guideCss(g: GuideSettings): string[] {
         // ── Drawer top: the live masthead is the only brand row ──────────────
         // * YouTube clones a brand header into the drawer (`#header` = #guide-button +
         //   ytd-topbar-logo-renderer). It is NOT a ytd-masthead, so no masthead rule can style
-        //   it, and it duplicates/covers the user's configured top row. Hide it and start the
-        //   panel at the masthead bottom — the drawer then renders only below the masthead.
-        // ! The margin is on the renderer, never on the drawer host: the host rect is
-        //   scroll/transform dependent (live probe 2026-12-01: host top -120 while the panel
-        //   content sits at 0).
-        rules.push(`${DRAWER} #header { display: none !important; }`);
-        rules.push(`${DRAWER} ${RENDERER} { margin-top: var(--ytd-masthead-height, 56px) !important; }`);
+        //   it, and it duplicates/covers the user's configured top row. Hide it.
+        // ! Target the BRAND row only. A bare `#guide #header` descendant match also hid every
+        //   collapsible section header inside the drawer (e.g. "Mein YouTube" —
+        //   `ytd-guide-collapsible-section-entry-renderer > div#header`), so that header
+        //   vanished on drawer surfaces but stayed in `standard` (2026-12-09 report).
+        // ! Do NOT add a renderer `margin-top` here: the live drawer already reserves the
+        //   masthead band on its own content wrapper. Reserve 56px + margin 56px pushed the
+        //   first guide entry to 112px (empty band above it, 2026-12-09 report). Exactly one
+        //   offset exists, and it is YouTube's.
+        rules.push(`${DRAWER} #header:has(#guide-button) { display: none !important; }`);
 
         // ── Offset / overlay ─────────────────────────────────────────────────
         if (plan.overlay) {

@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { openFixtureWithUserscript } from "../helpers/userscript";
 import { invokeGmCommand } from "../helpers/gm-polyfill";
+import { selectSegmented } from "../helpers/segmented";
 
 /**
  * Guide section toggles (toggle-1) — only real gates get a header toggle switch (ADR 0025).
@@ -62,6 +63,58 @@ test.describe("guide section toggles", () => {
         await expect(main).toHaveClass(/is-off/);
         await expect(main.locator(".yt-tweaks-section-body")).toHaveAttribute("inert", "");
         await expect(subscriptions).not.toHaveClass(/is-off/);
+
+        await expect(page.locator('[data-act="autosave-state"]')).toHaveAttribute("data-phase", "idle", {
+            timeout: 6000,
+        });
+    });
+
+    test("hamburger visibility is reversible without reverting the presentation (drawer surface)", async ({ page }) => {
+        await openGuidePage(page);
+
+        const launcher = page.locator('[data-field="guide.launcher"]');
+        const presentation = page.locator('[data-field="guide.presentation"]');
+        const launcherHidden = launcher.locator('input[value="hidden"]');
+        const launcherNative = launcher.locator('input[value="native"]');
+
+        await expect(launcherNative).toBeChecked();
+
+        // * Hiding forces pinned on a drawer surface, but the control must stay usable.
+        await selectSegmented(launcher, "hidden");
+        await expect(presentation.locator('input[value="pinned"]')).toBeChecked();
+        await expect(launcherHidden).toBeEnabled();
+        await expect(launcherNative).toBeEnabled();
+
+        // * One click back: native exits pinned to docked, no surface change required.
+        await selectSegmented(launcher, "native");
+        await expect(launcherNative).toBeChecked();
+        await expect(presentation.locator('input[value="docked"]')).toBeChecked();
+        await expect(launcherHidden).toBeEnabled();
+
+        await expect(page.locator('[data-act="autosave-state"]')).toHaveAttribute("data-phase", "idle", {
+            timeout: 6000,
+        });
+    });
+
+    test("hamburger visibility is reversible on the standard surface (no forced pinned)", async ({ page }) => {
+        await openGuidePage(page);
+
+        const launcher = page.locator('[data-field="guide.launcher"]');
+        const launcherHidden = launcher.locator('input[value="hidden"]');
+        const launcherNative = launcher.locator('input[value="native"]');
+
+        // * Standard ignores the presentation axis: hiding the launcher must not write pinned,
+        //   otherwise both controls disable and the hamburger cannot be restored (2026-12-09).
+        await selectSegmented(page.locator('[data-field="guide.surface"]'), "standard");
+
+        await selectSegmented(launcher, "hidden");
+        await expect(launcherHidden).toBeChecked();
+        await expect(page.locator('[data-field="guide.presentation"] input[value="pinned"]')).not.toBeChecked();
+        await expect(launcherHidden).toBeEnabled();
+
+        await selectSegmented(launcher, "native");
+        await expect(launcherNative).toBeChecked();
+        await expect(launcherHidden).toBeEnabled();
 
         await expect(page.locator('[data-act="autosave-state"]')).toHaveAttribute("data-phase", "idle", {
             timeout: 6000,
