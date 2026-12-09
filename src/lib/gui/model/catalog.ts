@@ -1673,6 +1673,14 @@ export const CATALOG: Catalog = {
             toggleKey: "watchPage.enabled",
             fields: [
                 {
+                    path: "watchPage.cinemaExpanded",
+                    labelKey: "field.cinemaExpanded",
+                    kind: "segmented",
+                    bool: true,
+                    options: STATE_OPTIONS,
+                    keywords: ["kino", "kinomodus", "theater", "theatre", "player", "höhe", "height", "vh"],
+                },
+                {
                     path: "watchPage.actionsAlign",
                     labelKey: "field.actionsAlign",
                     kind: "select",

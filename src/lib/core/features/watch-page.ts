@@ -50,6 +50,35 @@ const CHAT_REPLAY_LABELS: Record<string, { show: string; hide: string }> = {
     en: { show: "Show chat replay", hide: "Hide chat replay" },
 };
 
+// * Cinema expanded pre-apply: remember the last cinema (theater) state so the next load can
+//   enter the native theater layout immediately instead of waiting for YouTube's delayed
+//   restore (observed ~0.5-1 s). Stored in a dedicated GM key, not in user settings.
+const CINEMA_LAST_ACTIVE_KEY = "ytTweaksCinemaLastActive";
+/** Cached last cinema state (null = not read yet this session). */
+let cinemaLastActive: boolean | null = null;
+/** Whether theater was observed ON during this page session (guards the on→off clear). */
+let cinemaSawTheater = false;
+
+/** Reads the persisted last-cinema flag (false when storage is unavailable). */
+function readCinemaLastActive(): boolean {
+    try {
+        if (typeof GM_getValue !== "function") return false;
+        const raw = GM_getValue<string>(CINEMA_LAST_ACTIVE_KEY, "0");
+        return raw === "1" || String(raw) === "true";
+    } catch {
+        return false;
+    }
+}
+
+/** Persists the last-cinema flag (best-effort; storage failure is non-fatal). */
+function writeCinemaLastActive(value: boolean): void {
+    try {
+        if (typeof GM_setValue === "function") GM_setValue(CINEMA_LAST_ACTIVE_KEY, value ? "1" : "0");
+    } catch {
+        // * Non-fatal: without storage the feature falls back to YouTube's own restore timing.
+    }
+}
+
 /** Subset of the `ytd-live-chat-frame` API the feature reads/calls. */
 interface LiveChatFrameElement extends HTMLElement {
     collapsed?: boolean;
@@ -102,6 +131,9 @@ const DESC_LINES_HEIGHT: Record<WatchDescriptionLines, string> = {
  *   ambient/theme color) and mirrors YT's native collapsed-hover rule for the expanded
  *   state — no `opacity:1` overlay hack (that produced a full-white, text-hiding box).
  * - descriptionLines → `#snippet` max-height override (skipped for "3" = YT-native).
+ * - cinemaExpanded → theater player height forced to `calc(100vh - var(--ytd-masthead-height,
+ *   56px))` (masthead visible, content below); the inner video box is forced to 100 % too.
+ *   Scoped to `[theater]:not([fullscreen])`.
  *
  * @param slice - The watch-page settings slice.
  * @returns CSS rule strings.
@@ -177,6 +209,26 @@ function watchPageCss(slice: unknown): string[] {
     //   place (never hide the panel without a working replacement).
     if (s.chatReplayButton) {
         rules.push(`ytd-watch-metadata #teaser-carousel[${CHAT_REPLAY_TEASER_ATTR}] { display: none !important; }`);
+    }
+    // * Cinema expanded: while the page is in YouTube's theater mode, force the player height to
+    //   the area below the masthead (near-fullscreen with the header visible; content scrolls
+    //   below). Width stays the native full-bleed 100% — forcing 100vw could add a horizontal
+    //   scrollbar when the page has a vertical scrollbar.
+    //   ! `:not([fullscreen])` keeps real fullscreen (F) untouched; the rule only exists while
+    //   theater is active, so non-theater layouts are unaffected.
+    if (s.cinemaExpanded) {
+        const gate = ":is(ytd-watch-flexy, ytd-watch-grid)[theater]:not([fullscreen])";
+        const height = "calc(100vh - var(--ytd-masthead-height, 56px))";
+        rules.push(
+            `${gate} #full-bleed-container { height: ${height} !important; max-height: none !important; }`,
+            `${gate} #movie_player { height: 100% !important; }`,
+            // * Growing only the outer full-bleed box leaves the <video> small: YouTube's player
+            //   JS sizes the INNER video box to the old 16:9 pixel area. Force the inner container
+            //   and the video element to fill the enlarged box; object-fit:contain keeps the
+            //   aspect ratio (side bars are expected when the box is wider than 16:9).
+            `${gate} #movie_player .html5-video-container { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; transform: none !important; }`,
+            `${gate} #movie_player video.html5-main-video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; transform: none !important; object-fit: contain !important; }`,
+        );
     }
     return rules;
 }
@@ -610,13 +662,55 @@ function ensureChatReplayButton(): void {
 }
 
 /**
+ * Remembers the user's cinema (theater) state and, when they were last in cinema, enters the
+ * native theater layout immediately so the expanded height does not arrive late.
+ *
+ * * Sets the native `theater` property (idempotent — no toggle race). If the property is not
+ *   writable on the current layout the assignment is a harmless no-op and YouTube's own
+ *   delayed restore still applies.
+ * * The remembered state only clears when theater was observed ON and later turned OFF (the
+ *   user left cinema); the initial off phase before YouTube restores theater must not clear it.
+ *
+ * @param ctx - The page context.
+ */
+function syncCinemaState(ctx: PageCtx): void {
+    const s = ctx.settings.watchPage;
+    if (!s.enabled || !s.cinemaExpanded) return;
+    const root = document.querySelector<HTMLElement & { theater?: boolean }>("ytd-watch-flexy, ytd-watch-grid");
+    if (!root) return;
+    if (cinemaLastActive === null) cinemaLastActive = readCinemaLastActive();
+    if (root.hasAttribute("theater")) {
+        cinemaSawTheater = true;
+        if (!cinemaLastActive) {
+            cinemaLastActive = true;
+            writeCinemaLastActive(true);
+        }
+        return;
+    }
+    if (cinemaSawTheater) {
+        cinemaSawTheater = false;
+        cinemaLastActive = false;
+        writeCinemaLastActive(false);
+        return;
+    }
+    if (cinemaLastActive) {
+        try {
+            root.theater = true;
+        } catch {
+            // * See doc: harmless no-op when the layout does not expose a writable property.
+        }
+    }
+}
+
+/**
  * Runs the watch-page DOM pass: Share/Save hide + description click-fold install + chat-replay
- * button injection.
+ * button injection + cinema-expanded pre-apply.
  *
  * @param ctx - The page context.
  */
 function watchPageRun(ctx: PageCtx): void {
     const s = ctx.settings.watchPage;
+    syncCinemaState(ctx);
     chatReplayLocale = ctx.locale;
     // * Reconciling off paths: every disabled toggle actively removes what its run path installs.
     if (s.enabled && s.chatReplayButton) {
@@ -651,6 +745,9 @@ export function restoreWatchPage(): void {
     removeChatReplayButton();
     // * Detach the description click-fold listener (delegation on document).
     removeDescriptionClickFold();
+    // * Forget the in-session cinema observation (the persisted GM flag remains for next load).
+    cinemaSawTheater = false;
+    cinemaLastActive = null;
 }
 
 /**
@@ -711,5 +808,6 @@ export const watchPageFeature: Feature = {
         "watchPage.descriptionClickFold",
         "watchPage.descriptionLines",
         "watchPage.chatReplayButton",
+        "watchPage.cinemaExpanded",
     ],
 };

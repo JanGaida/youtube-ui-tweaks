@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { watchPageFeature, restoreWatchPage } from "../features/watch-page";
 import type { PageCtx } from "../page";
 import type { Settings } from "../settings";
@@ -173,6 +173,51 @@ describe("watch-page feature", () => {
             settings.watchPage.enabled = false;
             const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
             expect(rules.some((rule) => rule.includes("#top-row"))).toBe(false);
+        });
+    });
+
+    describe("CSS: cinema expanded player height", () => {
+        it("emits the theater height rule when enabled", () => {
+            settings.watchPage.cinemaExpanded = true;
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            const rule = rules.find((r) => r.includes("#full-bleed-container {"));
+            expect(rule).toBeDefined();
+            expect(rule).toContain("calc(100vh - var(--ytd-masthead-height, 56px))");
+            expect(rule).toContain("!important");
+        });
+
+        it("scopes the rule to theater and excludes fullscreen", () => {
+            settings.watchPage.cinemaExpanded = true;
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            const joined = rules.join("\n");
+            expect(joined).toContain("[theater]");
+            expect(joined).toContain(":not([fullscreen])");
+        });
+
+        it("forces the inner video box to fill and keeps the video undistorted", () => {
+            settings.watchPage.cinemaExpanded = true;
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            const joined = rules.join("\n");
+            expect(joined).toContain(".html5-video-container");
+            expect(joined).toContain("video.html5-main-video");
+            expect(joined).toContain("object-fit: contain");
+            expect(joined).toContain("width: 100% !important");
+            expect(joined).toContain("height: 100% !important");
+            expect(joined).toContain("transform: none !important");
+        });
+
+        it("emits no cinema rules by default and when disabled", () => {
+            settings.watchPage.cinemaExpanded = false;
+            let rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            expect(rules.some((r) => r.includes("#full-bleed-container"))).toBe(false);
+            settings.watchPage.cinemaExpanded = true;
+            settings.watchPage.enabled = false;
+            rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            expect(rules.some((r) => r.includes("#full-bleed-container"))).toBe(false);
+        });
+
+        it("re-applies live when cinemaExpanded changes", () => {
+            expect(watchPageFeature.liveApplyKeys).toContain("watchPage.cinemaExpanded");
         });
     });
 
@@ -561,6 +606,75 @@ describe("watch-page feature", () => {
             const slice = settings.watchPage as unknown;
             const rules = watchPageFeature.pages.watch!.css!(slice, ctx);
             expect(rules.some((r) => r.includes('button[aria-label="Thanks"]'))).toBe(false);
+        });
+    });
+
+    describe("cinema expanded pre-apply", () => {
+        const KEY = "ytTweaksCinemaLastActive";
+        let store: Record<string, unknown>;
+
+        /** Builds a `ytd-watch-flexy` whose `theater` property reflects to the attribute. */
+        function makeRoot(inTheater: boolean): HTMLElement & { theater: boolean } {
+            const root = document.createElement("ytd-watch-flexy") as HTMLElement & { theater: boolean };
+            Object.defineProperty(root, "theater", {
+                get: () => root.hasAttribute("theater"),
+                set: (v: boolean) => root.toggleAttribute("theater", Boolean(v)),
+                configurable: true,
+            });
+            if (inTheater) root.setAttribute("theater", "");
+            document.body.appendChild(root);
+            return root;
+        }
+
+        const run = () => watchPageFeature.pages.watch!.run!(ctx);
+
+        beforeEach(() => {
+            settings.watchPage.cinemaExpanded = true;
+            store = {};
+            vi.stubGlobal("GM_getValue", (key: string, def: unknown) => (key in store ? store[key] : def));
+            vi.stubGlobal("GM_setValue", (key: string, value: unknown) => {
+                store[key] = value;
+            });
+        });
+
+        afterEach(() => vi.unstubAllGlobals());
+
+        it("pre-applies theater when the last session was cinema", () => {
+            store[KEY] = "1";
+            const root = makeRoot(false);
+            run();
+            expect(root.hasAttribute("theater")).toBe(true);
+        });
+
+        it("does not pre-apply when the last session was not cinema", () => {
+            store[KEY] = "0";
+            const root = makeRoot(false);
+            run();
+            expect(root.hasAttribute("theater")).toBe(false);
+        });
+
+        it("remembers cinema once theater is observed on", () => {
+            store[KEY] = "0";
+            makeRoot(true);
+            run();
+            expect(store[KEY]).toBe("1");
+        });
+
+        it("clears the remembered state when theater is left", () => {
+            store[KEY] = "0";
+            const root = makeRoot(true);
+            run();
+            root.removeAttribute("theater");
+            run();
+            expect(store[KEY]).toBe("0");
+        });
+
+        it("does nothing when cinemaExpanded is off", () => {
+            settings.watchPage.cinemaExpanded = false;
+            store[KEY] = "1";
+            const root = makeRoot(false);
+            run();
+            expect(root.hasAttribute("theater")).toBe(false);
         });
     });
 
