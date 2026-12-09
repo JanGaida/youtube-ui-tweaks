@@ -10,7 +10,7 @@ flowchart TB
   subgraph Vitest["Vitest (node + jsdom)"]
     direction TB
     Pure[Pure-Logic Tests<br/>node env]
-    Fixture[jsdom Fixture Tests<br/>jsdom env, describe.skipIf<br/>(!fixtureExists)]
+    Fixture["jsdom Fixture Tests<br/>jsdom env, describe.skipIf<br/>(!fixtureExists)"]
     Pure --> CoreModules[core/*.ts<br/>pure functions]
     Fixture --> FixturesDir[__fixtures__<br/>captured DOM<br/>gitignored - privacy]
   end
@@ -48,13 +48,14 @@ flowchart TB
     ObserverTest[Observer firing<br/>live-apply timing<br/>visual layout]
   end
 
+  BuiltDevScript[dist/*.dev.user.js]
   CoreModules --> Userscript[Userscript Logic]
   BuiltScript --> Userscript
   BuiltDevScript --> Userscript
 
   FixturesDir -.->|consumed by| Fixture
   FixturesDir -.->|consumed by| E2E
-  FixturesDir -.->|produced by| Capture
+  Capture -.->|produces| FixturesDir
 ```
 
 ## Injection Order (E2E)
@@ -143,15 +144,15 @@ flowchart LR
 
 ## When Each Layer Runs
 
-| Layer         | Trigger                                                | Target                                         | Cookies | CI-safe                  |
-| ------------- | ------------------------------------------------------ | ---------------------------------------------- | ------- | ------------------------ |
-| Typecheck     | `npm run check` (incl. tests)                          | src + tests (svelte-check + tsc)               | no      | yes                      |
-| Pure-logic    | `npm run test`                                         | core functions                                 | no      | yes                      |
-| jsdom fixture | `npm run test` (skips when fixtures absent)            | captured DOM                                   | no      | yes                      |
-| Coverage      | `npm run test:coverage` (CI gate + release job)        | src minus tests + dev tooling                  | no      | yes                      |
-| E2E           | `npm run test:e2e` (after build, local-only)           | hosted fixtures + route-served synthetic pages | no      | no (fixtures gitignored) |
-| Capture       | `npm run fixtures:capture` (TM menu = manual fallback) | live YouTube (real Firefox)                    | yes     | no                       |
-| Manual        | human in Tampermonkey                                  | live YouTube                                   | yes     | no                       |
+| Layer         | Trigger                                                | Target                                          | Cookies | CI-safe                  |
+| ------------- | ------------------------------------------------------ | ----------------------------------------------- | ------- | ------------------------ |
+| Typecheck     | `npm run check` (incl. tests)                          | src + tests (svelte-check + tsc)                | no      | yes                      |
+| Pure-logic    | `npm run test`                                         | core functions                                  | no      | yes                      |
+| jsdom fixture | `npm run test` (skips when fixtures absent)            | captured DOM                                    | no      | yes                      |
+| Coverage      | `npm run test:coverage` (CI gate + release job)        | `src/**/*.ts` only (Svelte markup is E2E-owned) | no      | yes                      |
+| E2E           | `npm run test:e2e` (after build, local-only)           | hosted fixtures + route-served synthetic pages  | no      | no (fixtures gitignored) |
+| Capture       | `npm run fixtures:capture` (TM menu = manual fallback) | live YouTube (real Firefox)                     | yes     | no                       |
+| Manual        | human in Tampermonkey                                  | live YouTube                                    | yes     | no                       |
 
 **Fixture privacy & skipping**: fixtures are real captured YouTube DOM (including personal
 subscription data) — deliberately gitignored and never published. Fixture suites wrap in
@@ -364,7 +365,10 @@ flowchart TB
   [ADR 0012 — structured logging](../adr/0012-structured-logging-and-correlation.md)
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-07 — new coverage: vertical playlist split (playlist beside metadata via
+Verified: 2026-12-09 — unit coverage scope is TypeScript-only (`src/**/*.ts`; Svelte markup
+is E2E-owned and leaves the denominator, same as `redirect-rules` ADR 0048);
+`vitest.config.ts` and ADR 0066 (amendment 2026-12-09) updated.
+Earlier: 2026-12-07 — new coverage: vertical playlist split (playlist beside metadata via
 marker-scoped grid) in `watch-secondary.dom.test.ts`, `watch-secondary.test.ts`; the
 `watch-flexy-playlist` capture scene + fixture test and
 `e2e/tests/watch-secondary-playlist-split.spec.ts` pin the real browser geometry and native

@@ -18,11 +18,14 @@ export default defineConfig({
         environment: "node",
         include: ["src/**/*.test.ts"],
         setupFiles: ["src/lib/core/__tests__/setup.ts"],
+        // * Unit coverage measures TypeScript logic only (ADR 0066). Svelte
+        // * markup is E2E-owned (ADR 0003); rendering components here would need a
+        // * component-test stack the project intentionally does not carry.
         coverage: {
             provider: "v8",
             reporter: ["text", "json-summary", "html"],
             reportsDirectory: "coverage",
-            include: ["src/**/*.{ts,svelte}"],
+            include: ["src/**/*.ts"],
             exclude: ["src/**/__tests__/**", "src/**/*.d.ts", "src/lib/dev/**"],
         },
     },

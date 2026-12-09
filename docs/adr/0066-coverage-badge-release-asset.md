@@ -29,10 +29,11 @@ A second constraint narrows the badge mode: shields' **endpoint** badge rejects 
 URLs ("domain is blocked", verified for ADR 0047 on 2026-11-22), while its **dynamic JSON**
 badge fetches GitHub release assets through their redirects.
 
-This repository differs from `redirect-rules` in two ways that shape the scope:
+Two scope constraints shape the metric:
 
-- 41 Svelte components are unit-untested by construction — the UI contract is covered by
-  Playwright against captured fixtures (ADR 0003). They enter the metric at 0 %.
+- The UI contract lives in Svelte components and is covered by Playwright against captured
+  fixtures (ADR 0003). No Vitest test renders a component, so component markup is not part
+  of the unit-coverage denominator (amendment 2026-12-09).
 - `src/lib/dev/**` is dev-only capture tooling (`capture.ts` 941 lines,
   `CaptureProgress.svelte` 184 lines). `__DEV_CAPTURE__` is `false` in the prod build
   (`vite.config.ts`), so the import and its `if (false)` block are dead-code-eliminated.
@@ -40,10 +41,11 @@ This repository differs from `redirect-rules` in two ways that shape the scope:
 
 ## Decision
 
-1. **Measure unit line coverage** with Vitest's V8 provider over `src/**/*.{ts,svelte}`.
-   Excluded: `src/**/__tests__/**`, `src/**/*.d.ts`, and `src/lib/dev/**` (dev-only,
-   dead-code-eliminated). No `coverage.thresholds` are configured: untested Svelte
-   components lower the aggregate and must never block a pull request.
+1. **Measure unit line coverage** with Vitest's V8 provider over `src/**/*.ts`. Svelte
+   markup is E2E-owned (ADR 0003) and leaves the denominator; the `.svelte.ts` rune modules
+   stay in scope because they carry logic. Excluded: `src/**/__tests__/**`, `src/**/*.d.ts`,
+   and `src/lib/dev/**` (dev-only, dead-code-eliminated). No `coverage.thresholds` are
+   configured: the badge is a gap signal and must never block a pull request.
 2. **Run coverage in the CI gate.** The `gate` job uses `npm run test:coverage` instead of
    `npm test`, so a broken coverage toolchain fails early rather than first at release time.
 3. **Use the Vitest json-summary as the badge input.** The reporter already exposes
@@ -68,6 +70,14 @@ This repository differs from `redirect-rules` in two ways that shape the scope:
 **Rule of thumb:** the badge is a gap signal, not a gate — it shows what unit tests exercise,
 while Playwright carries the behavioral coverage.
 
+> **Amendment 2026-12-09 — TypeScript-only unit coverage**
+>
+> Decision 1 narrows the denominator from `src/**/*.{ts,svelte}` to `src/**/*.ts`. Svelte
+> markup is E2E-owned and no longer counted at 0 %, so the headline number measures
+> TypeScript logic instead of scope geometry; the higher value follows from the narrower
+> denominator, not from more tests. Same rationale as `redirect-rules` ADR 0048. All other
+> decisions are unchanged.
+
 ## Consequences
 
 **Positive:**
@@ -83,8 +93,7 @@ while Playwright carries the behavioral coverage.
 - The badge updates per release, not per merge; it shows "not found" until the first release
   that carries the asset.
 - No per-pull-request diff coverage and no threshold enforcement.
-- Svelte components are unit-untested by construction (0 %), so the aggregate understates the
-  Playwright-covered UI.
+- UI lines have no unit metric at all; their only signal is the Playwright suite.
 - The chip shows the raw two-decimal percentage and a fixed blue color; a value-based color
   band is unavailable because the endpoint badge blocks `github.com`.
 - A missed asset upload repairs itself only with the next release (the job has no manual tag
