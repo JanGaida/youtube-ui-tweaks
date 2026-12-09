@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.4.0...youtube-ui-tweaks-v1.4.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **guide:** offset drawer scroll area below the masthead ([#31](https://github.com/JanGaida/youtube-ui-tweaks/issues/31)) ([8798ecc](https://github.com/JanGaida/youtube-ui-tweaks/commit/8798ecc304c18e50acafd92260c9b51464903cda))
+
 ## [1.4.0](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.3.1...youtube-ui-tweaks-v1.4.0) (2026-12-09)
 
 
