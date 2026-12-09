@@ -263,5 +263,5 @@ history clock disc (r 42) and the active filter chip; rest 50 %; feed-chips drop
 chip and spaces the remaining six evenly, active chip label on the single ink; 2026-12-05 —
 Var 2 Kontext-Dämpfung: `.yt-tweaks-pv-rest` moves from 50 % to 35 %, so the unchanged context
 separates from the red mark by contrast delta while red levels and the neutral ladder stay
-unchanged (matches var2 of `docs/prototypes/preview-signal-contrast/index.html`; pinned by
+unchanged (matches var2 of the internal (untracked) preview-signal-contrast prototype; pinned by
 `src/lib/gui/shell/previews/__tests__/previews.test.ts`))

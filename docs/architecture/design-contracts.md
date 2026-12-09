@@ -609,7 +609,7 @@ card media (the 5 % `.yt-tweaks-cat-scene` inset included), no crop; the source 
 2026-12-04 (Var 2 — Matte-Verkleinerung): the card scene now covers 96 % of the media (was 88 %)
 via a 2 % `.yt-tweaks-cat-scene` inset (was 5 %) and `SCENE_TARGET_COVERAGE` /
 `SCENE_INSET_FALLBACK` 0.96 in `src/lib/gui/shell/previews/fit-scene.ts`; pixel-identical to
-var2 of `docs/prototypes/preview-media-matte/index.html`. Pinned by the 2 %/96 % assertions in
+var2 of the internal (untracked) preview-media-matte prototype. Pinned by the 2 %/96 % assertions in
 `fit-scene.test.ts` and `e2e/tests/start-cards-preview.spec.ts`.
 2026-12-05: the category-scene palette adopts Var 2 — base 18 %, light 26 %, signal 32 %
 (brand 90 % + white 10 %) for the history clock disc and the active filter chip; unchanged
@@ -619,7 +619,7 @@ the signal level with a `-bar-strong` label. Pinned by `previews.test.ts` and th
 suite. See [gui-navigation.md](gui-navigation.md).
 2026-12-05 (Var 2 — Kontext-Dämpfung): unchanged context moves from 50 % to 35 %
 (`.yt-tweaks-pv-rest`), red levels unchanged; matches var2 of
-`docs/prototypes/preview-signal-contrast/index.html`. Pinned by
+the internal (untracked) preview-signal-contrast prototype. Pinned by
 `src/lib/gui/shell/previews/__tests__/previews.test.ts`. See [gui-navigation.md](gui-navigation.md).
 2026-12-09: the EN panel category labels use Title Case (`Video Card`, `Watch History`) so the
 README panel table and the in-panel names match; the DE canon is unchanged.
