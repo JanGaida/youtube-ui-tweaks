@@ -3,11 +3,13 @@ import type { PageCtx } from "../page";
 import { runMetaSplit, restoreMetaSplit } from "../meta-split";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: meta-split feature — break-element pass for metaLayout:"split"
+// MARK: meta-split feature — adaptive / always split metadata line
 // ─────────────────────────────────────────────────────────────────────────────
-// * Dedicated views+date line in grid-item metadata rows (analysis 2026-10-24):
-//   channel names in line 1, views+date in line 2. DOM pass in core/meta-split.ts,
-//   companion CSS (break box, views gap, delimiter displacement) in grid-styling.ts.
+// * Dedicated views+date line in grid-item metadata rows (analysis 2026-10-24, adaptive
+//   mode 2026-11-18): "mixed" measures the row and splits ONLY when the full content does
+//   not fit on one line; "split" always uses two lines. DOM pass in core/meta-split.ts,
+//   companion CSS (marker-scoped break box, views gap, delimiter displacement) in
+//   grid-styling.ts.
 //
 // * Registered AFTER text-shorten (features/index.ts): the pass anchors primarily on
 //   the structural leading icon (order-independent), but its fallback anchor is the
@@ -24,13 +26,16 @@ import { runMetaSplit, restoreMetaSplit } from "../meta-split";
 /**
  * Runs the meta-split DOM pass for the page.
  *
+ * * `incremental` gates the measured pass on the layout version — the observer pass fires on
+ *   every content mutation, the measurement must not.
+ *
  * @param ctx - The page context.
  */
 function splitRun(ctx: PageCtx): void {
-    runMetaSplit(ctx.settings);
+    runMetaSplit(ctx.settings, { incremental: true });
 }
 
-/** Meta-split feature: dedicated views+date line (break-element DOM pass). */
+/** Meta-split feature: adaptive/always views+date line (break-element DOM pass). */
 export const metaSplitFeature: Feature = {
     id: "meta-split",
     settingsPath: "styling",

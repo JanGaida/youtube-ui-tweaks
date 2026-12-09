@@ -111,6 +111,19 @@ describe("logger", () => {
         expect(spies.warn.mock.calls[0].join(" ")).toContain("unknown level");
     });
 
+    it("rejects prototype keys instead of storing a function as the level", () => {
+        setLevel("info");
+        for (const label of ["toString", "constructor", "__proto__"]) {
+            setLogLevel(label);
+        }
+
+        expect(getLogLevel()).toBe("info");
+        expect(spies.warn).toHaveBeenCalledTimes(3);
+        // * The filter keeps working numerically (a function would make every comparison false).
+        log.warn(SCOPES.RUN, "still filtered");
+        expect(spies.warn).toHaveBeenCalledTimes(4);
+    });
+
     it("logs a level change only when the new level allows it", () => {
         setLevel("silent");
         setLogLevel("debug");

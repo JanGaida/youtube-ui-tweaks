@@ -1,20 +1,41 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
-import { generateAnonymizeCSS, applyAnonymize, ANON_STYLE_ID } from "../anonymize";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { generateAnonymizeCSS, applyAnonymize, isAnonymizeEnabled, setAnonymize, ANON_STYLE_ID } from "../anonymize";
 
 /**
- * Tests for the anonymize layer — CSS generation + `<style>` mount/unmount in jsdom.
+ * Tests for the anonymize layer — CSS generation + `<style>` mount/unmount in jsdom, plus the
+ * state predicate and store-backed setter.
  *
  * Pure DOM assertions (no YouTube fixture needed): the module injects a `<style>` element by id,
  * so we only verify presence/absence and CSS content. Selector correctness against real YouTube
  * DOM is covered by the fixture-based manual smoke-test (dev-build), not here.
  *
- * ! generateAnonymizeCSS now takes a blur argument (px). Images get 1.5x the text blur.
+ * ! generateAnonymizeCSS takes a blur argument (px). Images get 1.5x the text blur.
+ * ! `anonymize.ts` reads `currentSettings` from the observer module and writes through the
+ *   settings store — both are mocked so the two dependencies stay separable.
  */
+
+const mocks = vi.hoisted(() => ({
+    currentSettings: null as { system: { anonymize: boolean; anonymizeBlur?: number } } | null,
+    setByPath: vi.fn(),
+    save: vi.fn(),
+}));
+
+vi.mock("../observer", () => ({
+    get currentSettings() {
+        return mocks.currentSettings;
+    },
+}));
+vi.mock("../../stores/settings.svelte", () => ({
+    store: { setByPath: mocks.setByPath, save: mocks.save },
+}));
+
 describe("anonymize layer", () => {
     beforeEach(() => {
-        // * Ensure a clean DOM between tests.
         document.getElementById(ANON_STYLE_ID)?.remove();
+        mocks.currentSettings = null;
+        mocks.setByPath.mockClear();
+        mocks.save.mockClear();
     });
 
     describe("generateAnonymizeCSS", () => {
@@ -64,6 +85,21 @@ describe("anonymize layer", () => {
             expect(generateAnonymizeCSS(0)).toBe("");
             expect(generateAnonymizeCSS(-5)).toBe("");
         });
+
+        // ! SEC regression: the blur is interpolated into a stylesheet — junk types must
+        //   fall back to the default instead of emitting a `}` breakout or foreign rules.
+        it("falls back to the default for a non-number blur (no stylesheet breakout)", () => {
+            const css = generateAnonymizeCSS("4px}html{outline:10px solid red" as unknown as number);
+            expect(css).not.toContain("html");
+            expect(css).not.toContain("outline");
+            expect(css).toContain("blur(4px)");
+        });
+
+        it("clamps an out-of-range blur to the catalog maximum", () => {
+            const css = generateAnonymizeCSS(999999);
+            expect(css).toContain("blur(50px)");
+            expect(css).not.toContain("999999");
+        });
     });
 
     describe("applyAnonymize", () => {
@@ -102,6 +138,37 @@ describe("anonymize layer", () => {
             const el = document.getElementById(ANON_STYLE_ID);
             expect(el).not.toBeNull();
             expect(el!.textContent).toContain("filter: blur");
+        });
+    });
+
+    describe("isAnonymizeEnabled", () => {
+        it("mirrors the observer's live anonymize flag", () => {
+            mocks.currentSettings = { system: { anonymize: true } };
+            expect(isAnonymizeEnabled()).toBe(true);
+
+            mocks.currentSettings = { system: { anonymize: false } };
+            expect(isAnonymizeEnabled()).toBe(false);
+        });
+
+        it("is false while settings are not loaded", () => {
+            mocks.currentSettings = null;
+            expect(isAnonymizeEnabled()).toBe(false);
+        });
+    });
+
+    describe("setAnonymize", () => {
+        it("writes the store, persists immediately and applies the layer", () => {
+            setAnonymize(true);
+
+            expect(mocks.setByPath).toHaveBeenCalledWith("system.anonymize", true);
+            expect(mocks.save).toHaveBeenCalledTimes(1);
+            expect(document.getElementById(ANON_STYLE_ID)).not.toBeNull();
+
+            setAnonymize(false);
+
+            expect(mocks.setByPath).toHaveBeenLastCalledWith("system.anonymize", false);
+            expect(mocks.save).toHaveBeenCalledTimes(2);
+            expect(document.getElementById(ANON_STYLE_ID)).toBeNull();
         });
     });
 });

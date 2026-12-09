@@ -10,18 +10,23 @@
         size = 16,
         strokeWidth = "2",
         filled = false,
+        viewBox = "0 0 24 24",
         class: cls = "",
     }: {
         path: string;
         size?: number;
         strokeWidth?: string;
         filled?: boolean;
+        /** SVG viewBox — Material Symbols glyphs use `0 -960 960 960`. */
+        viewBox?: string;
         class?: string;
     } = $props();
+
+    const classes = $derived(["yt-tweaks-ic", cls].filter(Boolean).join(" "));
 </script>
 
 <svg
-    viewBox="0 0 24 24"
+    {viewBox}
     width={size}
     height={size}
     fill={filled ? "currentColor" : "none"}
@@ -29,7 +34,7 @@
     stroke-width={strokeWidth}
     stroke-linecap="round"
     stroke-linejoin="round"
-    class={cls}
+    class={classes}
 >
     <path d={path} />
 </svg>

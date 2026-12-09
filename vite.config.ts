@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -31,16 +32,40 @@ const CHANGELOG_MD = readFileSync(fileURLToPath(new URL("./CHANGELOG.md", import
 );
 const CHANGELOG_B64 = Buffer.from(CHANGELOG_MD, "utf-8").toString("base64");
 
+// * Build provenance (ADR 0034): short commit hash + commit date are baked into the
+//   bundle so the About surface can show exactly which commit produced this build.
+//   `unknown` keeps the panel usable when the build runs outside a git checkout.
+const gitValue = (args: string[]): string => {
+    try {
+        return execFileSync("git", args, {
+            cwd: process.cwd(),
+            stdio: ["ignore", "pipe", "ignore"],
+            encoding: "utf8",
+        }).trim();
+    } catch {
+        return "unknown";
+    }
+};
+const BUILD_SHA = gitValue(["rev-parse", "--short=12", "HEAD"]);
+const BUILD_DATE = gitValue(["show", "-s", "--format=%cI", "HEAD"]);
+
 export default defineConfig({
     define: {
         __DEV_CAPTURE__: JSON.stringify(DEV_CAPTURE),
         __CHANGELOG_B64__: JSON.stringify(CHANGELOG_B64),
+        __BUILD_SHA__: JSON.stringify(BUILD_SHA),
+        __BUILD_DATE__: JSON.stringify(BUILD_DATE),
     },
 
     build: {
         // Prod is minified; the dev build stays readable for debugging.
         minify: !DEV_CAPTURE,
         sourcemap: false,
+        // ! Both artifacts share `dist/`: a prod build must never delete
+        //   `youtube-ui-tweaks.dev.user.js` (the fixture-capture build installed in
+        //   Tampermonkey). Vite's default empties the outDir, which silently broke
+        //   `npm run install:dev` after any prod build (reported 2026-11-23).
+        emptyOutDir: false,
     },
 
     plugins: [
@@ -61,7 +86,18 @@ export default defineConfig({
                 version: "1.2.0", // x-release-please-version
                 icon: "https://cdn.jsdelivr.net/gh/JanGaida/youtube-ui-tweaks@main/src/assets/icon.svg",
                 match: ["https://www.youtube.com/*"],
-                grant: ["GM_getValue", "GM_setValue", "GM_registerMenuCommand"],
+                // * Dev-only fixture capture needs GM_xmlhttpRequest to reach the local ingest
+                //   server (YouTube's CSP blocks page fetch; the GM request runs in the
+                //   extension context). The prod build must never advertise the grant or
+                //   @connect — hence the conditional spread (see ADR 0057).
+                grant: [
+                    "GM_getValue",
+                    "GM_setValue",
+                    "GM_registerMenuCommand",
+                    "GM_addValueChangeListener",
+                    ...(DEV_CAPTURE ? (["GM_xmlhttpRequest"] as const) : []),
+                ],
+                ...(DEV_CAPTURE ? { connect: ["127.0.0.1", "localhost"] } : {}),
                 "run-at": "document-start",
                 homepage: "https://github.com/JanGaida/youtube-ui-tweaks",
                 updateURL:

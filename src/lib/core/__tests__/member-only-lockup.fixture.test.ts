@@ -58,8 +58,8 @@ describe.skipIf(!fixtureExists("member-only-lockup"))("member-only lockup fixtur
 
     it("adsCss emits the grid + sidebar rules for this fixture's anchor", () => {
         const a = ads();
-        a.promo.enabled = true;
-        a.promo.hideMemberOnly = true;
+        a.membership.mode = "granular";
+        a.membership.hideMemberOnly = true;
         const css = adsHideFeature.pages.home!.css!(a, undefined as never);
         expect(css).toContain(GRID_RULE);
         expect(css).toContain(SIDEBAR_RULE);

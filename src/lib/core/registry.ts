@@ -1,6 +1,6 @@
 import type { PageCtx, PageType } from "./page";
 import type { Settings } from "./settings";
-import type { Feature, ValidationError, DeepPartial } from "./feature.types";
+import type { Feature, ValidationError } from "./feature.types";
 import log, { SCOPES, isDebugEnabled, toErrorInfo, warnOnce } from "./log";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -47,10 +47,14 @@ export function registerFeature(f: Feature): void {
     });
 }
 
-/** Resets the registry (test-only — clears all registered features and error counters). */
+/** Page of the last completed runAll pass (drives the page-EXIT restore). */
+let lastPage: PageType | null = null;
+
+/** Resets the registry (test-only — clears all registered features, counters, page memory). */
 export function resetRegistry(): void {
     features.length = 0;
     errorCounts.clear();
+    lastPage = null;
 }
 
 /**
@@ -94,14 +98,46 @@ export function getSlice(settings: Settings, path: string): unknown {
 }
 
 /**
+ * True when the feature's zone gate is off (`areaKey` resolves to `false`).
+ *
+ * * Features without an `areaKey` are never area-gated. A missing path counts as on —
+ *   the gate must fail open so a partial settings object can never silence a whole zone.
+ *
+ * @param f        - The feature.
+ * @param settings - The current settings.
+ * @returns True when the feature must be skipped.
+ */
+function isAreaOff(f: Feature, settings: Settings): boolean {
+    if (!f.areaKey) return false;
+    return getSlice(settings, f.areaKey) === false;
+}
+
+/**
  * Runs all features' `run` behaviors for the current page (in registration order).
  *
  * @param ctx - The current page context.
  */
 export function runAll(ctx: PageCtx): void {
+    // * Page-EXIT restore: a feature that had a behavior on the previous page but none on the
+    //   new one keeps its listeners/observers/markers alive otherwise — YouTube is an SPA and
+    //   e.g. the watch tree stays cached after navigating away (PER-3). Restore only the
+    //   feature's own artifacts (its registered restore fns).
+    if (lastPage !== null && lastPage !== ctx.page) {
+        const previous = lastPage;
+        const exited = features.filter(
+            (f) => resolveBehavior(f, previous) !== undefined && resolveBehavior(f, ctx.page) === undefined,
+        );
+        if (exited.length > 0) runUniqueRestores(exited, "pageExit");
+    }
+    lastPage = ctx.page;
+
     let ran = 0;
     const skipped: string[] = [];
     for (const f of features) {
+        if (isAreaOff(f, ctx.settings)) {
+            skipped.push(f.id);
+            continue;
+        }
         const behavior = resolveBehavior(f, ctx.page);
         if (behavior?.run) {
             ran++;
@@ -130,11 +166,12 @@ export function runAll(ctx: PageCtx): void {
 export function generateCSS(settings: Settings, ctx: PageCtx): string {
     const rules: string[] = [];
     for (const f of features) {
+        if (isAreaOff(f, settings)) continue;
         const behavior = resolveBehavior(f, ctx.page);
         if (behavior?.css) {
             try {
-                const slice = getSlice(settings, f.settingsPath);
-                if (slice === undefined) {
+                const slice = f.settingsPath === undefined ? undefined : getSlice(settings, f.settingsPath);
+                if (f.settingsPath !== undefined && slice === undefined) {
                     warnOnce(
                         SCOPES.REGISTRY,
                         `slice:${f.id}:${f.settingsPath}`,
@@ -211,30 +248,69 @@ function keyMatches(changed: string, registered: string): boolean {
     return changed === registered || changed.startsWith(`${registered}.`);
 }
 
-/** Runs the restore pass for all features whose liveApplyKeys match one of the changed keys. */
-function restoreForKeySet(keys: Set<string>, ctx: PageCtx): void {
+/**
+ * Runs each unique restore function across the given features exactly once.
+ *
+ * * Dedup is necessary because page-scoped features register the same `restore` under multiple
+ *   `pages[<page>]` entries — without it `restoreText` would run up to 5x.
+ *
+ * @param list     - The features to restore.
+ * @param logPhase - Phase label for error + summary logs ("restoreAll" logs at info, every
+ *                   incremental phase logs at debug).
+ */
+function runUniqueRestores(list: Feature[], logPhase: string): void {
+    const seen = new Set<() => void>();
+    const seenFeatures: string[] = [];
+    const t0 = isDebugEnabled() ? performance.now() : 0;
+    for (const f of list) {
+        for (const behavior of Object.values(f.pages)) {
+            const restore = behavior?.restore;
+            if (restore && !seen.has(restore)) {
+                seen.add(restore);
+                try {
+                    restore();
+                    seenFeatures.push(f.id);
+                } catch (e) {
+                    logFeatureError(f.id, logPhase, e);
+                }
+            }
+        }
+    }
+    const summary: Record<string, unknown> = { restored: seenFeatures.length };
+    if (isDebugEnabled()) summary.durationMs = Number((performance.now() - t0).toFixed(1));
+    if (logPhase === "restoreAll") log.info(SCOPES.REGISTRY, `${logPhase} complete`, summary);
+    else log.debug(SCOPES.REGISTRY, `${logPhase} complete`, summary);
+}
+
+/**
+ * Runs the global restore pass for features whose liveApplyKeys (or areaKey) match a changed key.
+ *
+ * ! Restore is page-independent: a feature without a behavior for the current page still gets
+ *   restored. Restore functions are marker-based and global (see `restoreAll`), so resolving
+ *   them through `pages[ctx.page]` would leave mutations behind after a cross-page change.
+ */
+function restoreForKeySet(keys: Set<string>): void {
+    const matched: Feature[] = [];
     for (const f of features) {
-        const matched = f.liveApplyKeys.some((reg) => {
+        // * A zone switch must undo the feature's DOM/CSS even though it is not one of the
+        //   feature's own settings keys — otherwise turning a zone off would leave the
+        //   mutation in place until reload.
+        const areaChanged = f.areaKey !== undefined && keys.has(f.areaKey);
+        const keyMatched = f.liveApplyKeys.some((reg) => {
             for (const k of keys) {
                 if (keyMatches(k, reg)) return true;
             }
             return false;
         });
-        if (!matched) continue;
-        const behavior = resolveBehavior(f, ctx.page);
-        if (behavior?.restore) {
-            try {
-                behavior.restore();
-            } catch (e) {
-                logFeatureError(f.id, "restore", e);
-            }
-        }
+        if (!keyMatched && !areaChanged) continue;
+        matched.push(f);
     }
+    if (matched.length > 0) runUniqueRestores(matched, "restoreForKeySet");
 }
 
 /** Full live-apply pass: matched restores → CSS re-apply → unconditional feature re-run. */
 function executeLiveApply(settings: Settings, ctx: PageCtx, keys: Set<string>, applyCss: (css: string) => void): void {
-    restoreForKeySet(keys, ctx);
+    restoreForKeySet(keys);
     const nextCtx = { ...ctx, settings };
     applyCss(generateCSS(settings, nextCtx));
     runAll(nextCtx);
@@ -246,7 +322,7 @@ function executeLiveApply(settings: Settings, ctx: PageCtx, keys: Set<string>, a
  * ! A pending restore pass must not be dropped: a feature toggled off within the debounce
  *   window would stay mutated (shortened text, hidden ads) until the next reload. The pending
  *   changed keys decide WHICH features get restored; the CALLER's settings/ctx decide what is
- *   re-applied afterwards (save/import/reset always pass the new state they are about to
+ *   re-applied afterwards (save/import always pass the new state they are about to
  *   persist). With no pending pass, only the CSS is refreshed.
  *
  * @param settings - The current settings.
@@ -271,134 +347,55 @@ export function flushLiveApply(settings: Settings, ctx: PageCtx, applyCss: (css:
 }
 
 /**
- * Runs restore for a single feature (by id), if it has a behavior for the current page.
- *
- * @param featureId - The feature id.
- * @param ctx       - The current page context.
- */
-export function restoreForFeature(featureId: string, ctx: PageCtx): void {
-    const f = features.find((x) => x.id === featureId);
-    if (!f) return;
-    const behavior = resolveBehavior(f, ctx.page);
-    if (behavior?.restore) behavior.restore();
-}
-
-/**
  * Restores ALL registered features' DOM mutations, regardless of the current page.
  *
- * Iterates every feature and calls each *unique* `restore` function exactly once. Dedup is
- * necessary because page-scoped features (e.g. text-shorten) register the same `restoreText`
- * under multiple `pages[<page>]` entries — without dedup it would run up to 5x.
+ * Delegates to `runUniqueRestores` — the same global, deduplicated restore path used by the
+ * key-driven live-apply.
  *
  * ! Used by the global kill-switch (`system.tweaksEnabled=false`): restore-Fns are all
  *   marker-based + global, so no PageCtx is required (unlike `runAll`, which needs the current
- *   page to pick the right `run`/`css` behavior). All markers (`[data-yt-tweaked-*]`,
+ *   page to pick the right `run`/`css` behavior). All markers (`[data-yt-tweaks-*]`,
  *   `[data-yt-tweaks-*]`, `.yt-tweaks-*`) are removed, returning the DOM to YouTube's original
  *   state. The anonymize layer's `<style>` is NOT touched (independent feature).
  */
 export function restoreAll(): void {
-    const seen = new Set<() => void>();
-    const seenFeatures: string[] = [];
-    const t0 = isDebugEnabled() ? performance.now() : 0;
-    for (const f of features) {
-        for (const behavior of Object.values(f.pages)) {
-            const restore = behavior?.restore;
-            if (restore && !seen.has(restore)) {
-                seen.add(restore);
-                try {
-                    restore();
-                    seenFeatures.push(f.id);
-                } catch (e) {
-                    logFeatureError(f.id, "restoreAll", e);
-                }
-            }
-        }
-    }
-    const summary: Record<string, unknown> = { restored: seenFeatures.length };
-    if (isDebugEnabled()) summary.durationMs = Number((performance.now() - t0).toFixed(1));
-    log.info(SCOPES.REGISTRY, "restoreAll complete", summary);
+    runUniqueRestores(features, "restoreAll");
 }
 
 /**
  * Validates the full settings by aggregating every feature's `validate` over its slice.
+ *
+ * * Identical `path`/`message` pairs are reported once: several features can resolve to the SAME
+ *   shared slice (e.g. `chipSettings.uniform`) and would otherwise produce triplicate errors.
  *
  * @param settings - The current settings.
  * @returns An array of validation errors (empty if all valid).
  */
 export function validateSettings(settings: Settings): ValidationError[] {
     const errors: ValidationError[] = [];
+    const seen = new Set<string>();
     for (const f of features) {
-        if (!f.validate) continue;
+        if (!f.validate || f.settingsPath === undefined) continue;
         const slice = getSlice(settings, f.settingsPath);
         try {
-            errors.push(...f.validate(slice));
+            for (const error of f.validate(slice, settings)) {
+                const key = `${error.path}\u0000${error.message}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                errors.push(error);
+            }
         } catch (e) {
             const info = toErrorInfo(e);
-            errors.push({ path: f.settingsPath, message: `validator threw: ${info.name}: ${info.message}` });
-            log.debug(SCOPES.REGISTRY, "validator threw", { feature: f.id, error: info });
+            const error = { path: f.settingsPath, message: `validator threw: ${info.name}: ${info.message}` };
+            const key = `${error.path}\u0000${error.message}`;
+            if (!seen.has(key)) {
+                seen.add(key);
+                errors.push(error);
+            }
+            // * A throwing validator blocks persistence globally (autosave gate). Surface it
+            //   at warn — at debug-only the user would never learn why "invalid" pauses.
+            log.warn(SCOPES.REGISTRY, "validator threw", { feature: f.id, error: info });
         }
     }
     return errors;
-}
-
-/**
- * Composes default settings by deep-merging each feature's `defaults` slice into a base.
- *
- * ! Phase 1: the central Settings interface remains the source of truth. Feature defaults are
- *   merged on top of the provided base; the base should be the explicit DEFAULT_SETTINGS. This
- *   keeps full type-safety while letting features own their default values.
- *
- * @param base - The base defaults (typically DEFAULT_SETTINGS).
- * @returns Composed defaults (base overridden by feature defaults).
- */
-export function composeDefaults(base: Settings): Settings {
-    let out = structuredClone(base);
-    for (const f of features) {
-        if (!f.defaults) continue;
-        out = deepMergeSettings(out, f.defaults);
-    }
-    return out;
-}
-
-/**
- * Deep-merges a partial source into a target settings object (recursive; objects merge, arrays
- * and scalars overwrite).
- *
- * @param target - The target settings.
- * @param source - The partial source to merge in.
- * @returns The merged settings.
- */
-function deepMergeSettings(target: Settings, source: DeepPartial<Settings>): Settings {
-    const t = target as unknown as Record<string, unknown>;
-    const s = source as unknown as Record<string, unknown>;
-    for (const key of Object.keys(s)) {
-        const sv = s[key];
-        const tv = t[key];
-        if (sv && typeof sv === "object" && !Array.isArray(sv) && tv && typeof tv === "object" && !Array.isArray(tv)) {
-            t[key] = deepMerge(tv as Record<string, unknown>, sv as Record<string, unknown>);
-        } else if (sv !== undefined) {
-            t[key] = sv;
-        }
-    }
-    return t as unknown as Settings;
-}
-
-/**
- * Deep-merges a partial source into a target object (recursive, objects only; arrays/scalars overwrite).
- *
- * @param target - The target object (mutated and returned).
- * @param source - The partial source to merge in.
- * @returns The merged target.
- */
-function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
-    for (const key of Object.keys(source)) {
-        const sv = source[key];
-        const tv = target[key];
-        if (sv && typeof sv === "object" && !Array.isArray(sv) && tv && typeof tv === "object" && !Array.isArray(tv)) {
-            target[key] = deepMerge(tv as Record<string, unknown>, sv as Record<string, unknown>);
-        } else if (sv !== undefined) {
-            target[key] = sv;
-        }
-    }
-    return target;
 }

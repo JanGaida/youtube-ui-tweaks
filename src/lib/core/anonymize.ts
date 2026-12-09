@@ -1,5 +1,5 @@
 import { store } from "../stores/settings.svelte";
-import { DEFAULT_SETTINGS } from "./settings";
+import { ANONYMIZE_BLUR_DEFAULT, ANONYMIZE_BLUR_MAX, DEFAULT_SETTINGS } from "./settings";
 import { currentSettings } from "./observer";
 import log, { SCOPES } from "./log";
 
@@ -49,9 +49,16 @@ const IMAGE_BLUR_FACTOR = 1.5;
  * @returns A newline-joined CSS string. Empty when `blur <= 0` (nothing to blur).
  */
 export function generateAnonymizeCSS(blur: number): string {
-    if (blur <= 0) return "";
-    const textBlur = blur;
-    const imageBlur = Math.round(blur * IMAGE_BLUR_FACTOR);
+    // ! SEC boundary: this value is interpolated into a stylesheet template. Never trust the
+    //   stored leaf — junk types (hand-edited storage, cross-tab adopt) fall back to the
+    //   default, everything else clamps to 0..MAX (0 = layer off).
+    const safe =
+        typeof blur === "number" && Number.isFinite(blur)
+            ? Math.min(ANONYMIZE_BLUR_MAX, Math.max(0, blur))
+            : ANONYMIZE_BLUR_DEFAULT;
+    if (safe <= 0) return "";
+    const textBlur = safe;
+    const imageBlur = Math.round(safe * IMAGE_BLUR_FACTOR);
     const rules = [
         // ── TEXT (blur as-is) ──
         // * Grid-item metadata (title + meta + avatar container).
@@ -139,8 +146,9 @@ export function isAnonymizeEnabled(): boolean {
 /**
  * Sets the anonymize-layer state: mutates the store, persists immediately, and applies the effect.
  *
- * `store.save()` is called right away (not deferred to panel-close) so the toggle survives a
- * reload before the panel is closed — the TM-menu path never has a panel-open.
+ * `store.save()` is called right away (not deferred to the autosave debounce) so the toggle
+ * survives a reload regardless of the panel — the TM-menu path never opens the panel. The write
+ * is still refused while the initial storage read failed (autosave read lock).
  *
  * @param enabled - The new anonymize-layer state.
  */

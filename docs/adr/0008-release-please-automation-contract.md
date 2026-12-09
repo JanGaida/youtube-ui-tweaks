@@ -14,7 +14,7 @@ non-obvious engine behaviors, each confirmed against the release-please source o
    manages `.release-please-manifest.json` (and optionally `version.txt`) — nothing else.
 2. **The `generic` extra-file updater is marker-based.** It only rewrites a version on lines
    containing `x-release-please-version` (inline, same line — verified empirically against
-   `src/updaters/generic.ts` of release-please 17.3.0); it does not blind-replace old version
+   the Generic updater source of release-please 17.3.0); it does not blind-replace old version
    strings anywhere in the file.
 3. **Open release PRs are updated by changelog-body comparison only.** When the candidate PR
    body equals the existing PR body, release-please skips the branch update entirely
@@ -71,8 +71,10 @@ matters for a pending release, it must change the changelog.
 - Workflow: `.github/workflows/release-please.yml` (release-please job + `release-assets` job
   with `gh release upload`, gated on `release_created`)
 - Format-gate exclusions: `.prettierignore` (`CHANGELOG.md`, `.release-please-manifest.json`)
-- Engine evidence: release-please 17.3.0 `src/updaters/generic.ts` (marker regex),
-  `src/strategies/base.ts` (`case 'generic'` → `Generic` updater), `src/manifest.ts:1100`
-  (body-compare skip); GitHub docs on `GITHUB_TOKEN`-triggered events
-- Prior ADR: [ADR 0005](0005-isdebugenabled-guard-over-unguarded-log-args.md) — the same
-  "guard at the hot path" philosophy applied to logging
+- Engine evidence (release-please 17.3.0 package sources — not paths in this repo): the
+  Generic updater's marker regex; `case 'generic'` → `Generic` updater in the base strategy;
+  the body-compare skip in the manifest updater; GitHub docs on `GITHUB_TOKEN`-triggered
+  events
+- Related ADR: [ADR 0005](0005-isdebugenabled-guard-over-unguarded-log-args.md) — the
+  hot-path discipline the release workflow follows (only changelog-visible commits cross the
+  release boundary)

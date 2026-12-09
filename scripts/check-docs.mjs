@@ -10,7 +10,7 @@
 //   below, never fork whole sections.
 
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ─── PROJECT HOOKS (the only project-specific lines) ──────────────────────────
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 //   No registry in this project? Set to null — section 1 is skipped.
 const REGISTRY_FILE = "src/lib/core/features/index.ts";
 // * Hook 2: registration call pattern with one capture group for the variable name.
-const REGISTRY_CALL = /registerFeature\((\w+Feature)\)/g;
+const REGISTRY_CALL = /register(?:Next)?Feature\((\w+Feature)\)/g;
 // * Hook 3: deliberately gitignored path patterns (captured YouTube fixtures under
 //   __fixtures__ are real DOM data — they must never be published). Docs legitimately
 //   reference them; on a fresh clone (or in CI) those files are absent, so the
@@ -47,6 +47,14 @@ const refExists = (ref) => {
     const p = join(root, ref.replace(/`/g, "").trim());
     return existsSync(p);
 };
+
+// * Root-qualified paths only: ADRs often use short forms (`settings.ts`) and reference
+// * external engine sources. Only validate paths that name a directory or file owned by
+// * this repository; external references stay prose, never backticked repo paths.
+const REPO_ROOT_PATH_RE = /^(?:src|docs|scripts|e2e|\.github)\//;
+const REPO_ROOT_FILE_RE =
+    /^(?:package\.json|vite\.config\.ts|vitest\.config\.ts|playwright\.config\.ts|tsconfig(?:\.node)?\.json|README\.md|CHANGELOG\.md|AGENTS\.md|CONTEXT\.md|\.gitignore|\.prettierignore|release-please-config\.json|\.release-please-manifest\.json)$/;
+const isRepoPath = (ref) => REPO_ROOT_PATH_RE.test(ref) || REPO_ROOT_FILE_RE.test(ref);
 
 // * Extracts repo-relative path literals (backtick-quoted, no wildcards/spaces).
 // * Matches any top-level directory that exists in the repo — projects differ in
@@ -176,24 +184,102 @@ for (const file of readdirSync(archDir)) {
     }
 }
 
-// ─── 5. ADR sanity ─────────────────────────────────────────────────────────────
+// ─── 5. ADR integrity ─────────────────────────────────────────────────────────
 
-for (const file of readdirSync(adrDir)) {
-    if (!file.endsWith(".md")) continue;
+// * ADRs are architecture contracts (docs/adr/README.md). The gate enforces structure and
+// * index integrity — not the approval decision itself.
+const adrFiles = readdirSync(adrDir).filter((f) => f.endsWith(".md") && f !== "README.md");
+const adrNumbers = new Map();
+
+for (const file of adrFiles) {
     const src = read(join(adrDir, file));
-    if (!/^#\s*ADR \d+:/m.test(src)) fail(`${file}: missing "ADR NNNN:" title`);
+    const title = src.match(/^#\s*ADR\s+(\d+):/m);
+    if (!title) {
+        fail(`${file}: missing "ADR NNNN:" title`);
+    } else {
+        const prefix = file.match(/^(\d{4})-/);
+        if (!prefix) fail(`${file}: filename must start with its ADR number (NNNN-)`);
+        else if (prefix[1] !== title[1])
+            fail(`${file}: filename number ${prefix[1]} does not match title ADR ${title[1]}`);
+        if (adrNumbers.has(title[1])) fail(`duplicate ADR number ${title[1]}: ${adrNumbers.get(title[1])} and ${file}`);
+        else adrNumbers.set(title[1], file);
+    }
+    const status = src.match(/^-\s*Status:\s*(accepted|superseded|deprecated)\s*\(([^)]*)\)/m);
+    if (!status) {
+        fail(`${file}: missing "- Status: accepted|superseded|deprecated (YYYY-MM-DD)"`);
+    } else {
+        const statusDate = status[2].match(/^\s*(\d{4}-\d{2}(?:-\d{2})?)/);
+        if (!statusDate) {
+            fail(`${file}: status requires a date (YYYY-MM-DD): "${status[0]}"`);
+        } else if (!/^\d{4}-\d{2}-\d{2}$/.test(statusDate[1])) {
+            warn(`${file}: status date uses YYYY-MM; prefer YYYY-MM-DD (legacy record)`);
+        }
+    }
     for (const section of [/## Context/, /## Decision/, /## Consequences/]) {
         if (!section.test(src)) fail(`${file}: missing mandatory ADR section "${section.source.replace(/\\/g, "")}"`);
     }
+    // * Repo-owned paths referenced from an ADR must exist. Short forms and external engine
+    // * sources are skipped (isRepoPath) — they are prose, not this repository's files.
+    for (const ref of extractPaths(src)) {
+        if (!isRepoPath(ref)) continue;
+        if (!refExists(ref)) fail(`${file}: referenced path does not exist: ${ref}`);
+    }
+    // * Relative ADR links (e.g. [ADR 0008](0008-...md)) must resolve.
+    for (const m of src.matchAll(/\]\((\d{4}-[^)]+\.md)\)/g)) {
+        if (!existsSync(join(adrDir, m[1]))) fail(`${file}: link target does not exist: ${m[1]}`);
+    }
 }
 
-// * Every INDEX "ADR" table row must link an existing adr doc.
-for (const m of indexSrc.matchAll(/\[(\d+)\]\((\.\.\/adr\/[^)]+)\)/g)) {
-    const p = join(archDir, m[2]);
-    if (!existsSync(p)) fail(`INDEX.md links missing ADR: ${m[2]}`);
+// * Every ADR must appear exactly once in the INDEX ADR table.
+for (const file of adrFiles) {
+    const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const count = (indexSrc.match(new RegExp(`\\(\\.\\./adr/${escaped}\\)`, "g")) || []).length;
+    if (count !== 1) fail(`INDEX.md lists ADR ${file} ${count} times (expected exactly 1)`);
 }
 
-// ─── 6. Staleness: doc mtime vs newest referenced source mtime (warning) ───────
+// * Every ADR link in INDEX.md and every architecture doc must resolve.
+for (const file of ["INDEX.md", ...readdirSync(archDir).filter((f) => f.endsWith(".md"))]) {
+    const src = file === "INDEX.md" ? indexSrc : read(join(archDir, file));
+    for (const m of src.matchAll(/\]\((\.\.\/adr\/[^)/]+\.md)\)/g)) {
+        if (!existsSync(join(archDir, m[1]))) fail(`${file}: links missing ADR: ${m[1]}`);
+    }
+}
+
+// * Soft budget: the count is a consolidation prompt, not a hard cap.
+if (adrFiles.length > 20) {
+    warn(
+        `docs/adr holds ${adrFiles.length} ADRs (soft budget 20) — consolidate into docs or request explicit approval`,
+    );
+}
+
+// ─── 6. ADR references in source comments ─────────────────────────────────────
+
+// * A consolidated or deleted ADR must not stay referenced from `src/`: the reader follows a
+// * dead number and finds nothing. Deleted ADRs keep their numbers retired — their durable
+// * rules live in design-contracts.md or the owning component doc (INDEX.md).
+function walkSource(dir) {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...walkSource(path));
+        else if (/\.(ts|svelte|css)$/.test(entry.name)) out.push(path);
+    }
+    return out;
+}
+
+for (const file of walkSource(join(root, "src"))) {
+    const src = read(file);
+    for (const m of src.matchAll(/ADR\s+(\d{4})/g)) {
+        if (!adrNumbers.has(m[1])) {
+            fail(
+                `${relative(root, file)}: references ADR ${m[1]}, which does not exist — ` +
+                    `point at design-contracts.md or the owning component doc`,
+            );
+        }
+    }
+}
+
+// ─── 7. Staleness: doc mtime vs newest referenced source mtime (warning) ───────
 
 // * A component doc older than the newest source file it references may be stale —
 // * surface it as a warning (re-verify, update the Verified footer).

@@ -66,7 +66,6 @@ export function loadFixture(name: string): LoadedFixture {
     const filePath = resolve(FIXTURES_DIR, `${name}.fixture.html`);
     const raw = readFileSync(filePath, "utf-8");
 
-    // * Parse the <fixture-meta> element's data attributes.
     const metaMatch = raw.match(/<fixture-meta\s+([^>]+)><\/fixture-meta>/);
     const meta: ParsedFixtureMeta = {
         captured: "",
@@ -95,10 +94,12 @@ export function loadFixture(name: string): LoadedFixture {
         }
     }
 
-    // * Extract the captured DOM block (everything after the "<!-- captured DOM -->" marker).
     const domMarker = raw.indexOf("<!-- captured DOM -->");
     const domHtml = domMarker >= 0 ? raw.slice(domMarker + "<!-- captured DOM -->".length).trim() : raw;
 
+    // ! Reset both roots: a suite that injected a <style> or a GM polyfill must not leak it into
+    //   the next fixture load (tests re-inject their own styles AFTER loadFixture).
+    document.head.innerHTML = "";
     document.body.innerHTML = domHtml;
 
     return { dom: document, meta, raw };

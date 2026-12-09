@@ -1,6 +1,7 @@
 # ADR 0010: About-tab changelog embedded at build time (no runtime fetch)
 
-- Status: accepted (2026-10-26)
+- Status: accepted (2026-10-26; amended 2026-11-18 — decisions 2 and 4 amended; amended
+  2026-12-08 — decision 5 points at the structured logger, not raw `console.info`)
 - Deciders: human + agent session
 - Applies to: `vite.config.ts` (`__CHANGELOG__` define), `src/vite-env.d.ts`, `src/lib/gui/about-changelog.ts`, `src/lib/gui/tabs/AboutTab.svelte`
 
@@ -39,8 +40,9 @@ is designed to make visible.
    a plain-text embed would surface the raw markdown block to anyone opening the userscript.
 2. **The About tab decodes and parses the embedded entries** via the pure module
    `src/lib/gui/about-changelog.ts` (`decodeChangelog`: atob + TextDecoder, node-env
-   unit-tested roundtrip): each release-please section as version/date/group/bullets,
-   markdown links and bold markers flattened to plain text.
+   unit-tested roundtrip): each release-please section as version/date/typed group/bullets.
+   **Amended (2026-11-18, see `docs/architecture/gui-navigation.md`)**: inline markdown is
+   parsed into text/strong/code/link nodes, so issue and commit references stay clickable.
 3. **Entries are keyed by the installed `GM_info.script.version`** (the GM_info field
    carrying the header `@version` — `GM_info.version` is handler-dependent, see Context);
    a foreign/placeholder version (e.g. the e2e GM_info stub) falls back to the newest entry,
@@ -50,12 +52,15 @@ is designed to make visible.
 4. **The full history stays out of the bundle logic but one link deep**: a static
    "Full changelog on GitHub" link points at `CHANGELOG.md` on `main` — the GitHub-reference
    part happens in the browser, where a plain `<a>` needs no grant and no fetch by the script.
-5. **Version diagnostics are unconditional at boot, level-gated only in the panel**: the boot
-   log (`main.ts`, raw `console.info` like the other boot messages) carries a picked-fields
-   GM_info snapshot (`script.version`, top-level `version`, stored `script.header`, install
-   URLs); the About tab logs the full serialized GM_info snapshot on open, debug-gated
-   (ADR 0005). Boot must be unconditional because the default settings level is `silent` —
-   a level-gated-only diagnostic would never fire where the version question is asked.
+   **Amended (2026-11-18, see `docs/architecture/gui-navigation.md`)**: every embedded
+   release is now rendered as a foldable card; the GitHub link remains.
+5. **Version diagnostics use the structured logger; boot is not a raw-console bypass.** The
+   boot info line (`main.ts`) carries a picked-fields GM_info snapshot (`script.version`,
+   top-level `version`, stored `script.header`, install URLs) after the persisted level is
+   read (ADR 0012); the About tab logs the full serialized GM_info snapshot on open,
+   debug-gated (ADR 0005). With the default `silent` level the boot line is suppressed like
+   every other logger record — enable `debug` in the panel when diagnosing a version
+   question. There is no raw `console.*` path.
 
 **Rule of thumb:** the About tab shows what was shipped in this build — build-time data beats
 runtime fetching for content that is already static per release.

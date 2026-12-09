@@ -1,6 +1,7 @@
 # ADR 0005: `isDebugEnabled()` guards over unguarded hot-path log arguments
 
-- Status: accepted (2026-09-09)
+- Status: accepted (2026-09-09; amended 2026-12-08 — cold-site examples updated after the
+  guide consolidation)
 - Deciders: human + agent session
 - Applies to: `observer.ts` (runAll debug status), `text.ts` (per-element shorten), `features/startpage-grid.ts` (per-tick run)
 
@@ -30,8 +31,8 @@ building strings or running debug-only queries:
    string/allocation cost.
 2. Any debug-only side work (status counts, timing, interpolation) goes **inside** the guard.
 3. `_emit`'s internal level filter stays as defense-in-depth — cold call sites (boot,
-   hash-gated idempotent runs like `guide-entries`, preset-gated like `guide-styling`) may
-   call `log.debug(...)` directly without a guard.
+   one-shot setup, and runs behind an idempotency or active-set early return) may call
+   `log.debug(...)` directly without a guard.
 
 **Rule of thumb:** does the code run per observer tick, per element, or per scroll event?
 → guard. Does it run once at boot or behind an idempotency early-return? → direct call.

@@ -1,11 +1,12 @@
-# Architecture: Guide-Sidebar Features (Visibility + Styling)
+# Architecture: Guide Sidebar (surface, presentation, entries)
 
-> Left sidebar pane (guide + mini-guide) control, category "guide-sidebar": one settings
-> slice (`guide`), two features. `guide-visibility` drives pane visibility (CSS + an
-> attribute FSM); `guide-styling` drives width presets, icon/text/footer visibility (pure
-> CSS + width markers). Both apply globally (`*`). The hamburger ICON belongs to the
-> masthead features — this component owns only the pane. Diagrams depict relationships,
-> structure, and boundaries — no implementation details.
+> Left sidebar control, category "guide-sidebar", one settings slice (`guide`) and one feature
+> (`guide`). The feature runs on the next core (dirty-scope routing) and is reconcile-only.
+> Two axes replace the old visibility enum: `guide.surface` decides **which** surface is shown
+> (`standard`, `drawer-only`, `hidden`), `guide.presentation` decides **how** the
+> open surface behaves (`docked`, `float`, `pinned`). `guide.launcher` owns the
+> masthead hamburger; `guide.openOnStart` opens the drawer once per session. Diagrams depict
+> relationships, structure and boundaries — no implementation details.
 
 ## Component Structure
 
@@ -14,6 +15,7 @@ flowchart TB
   subgraph GUI["gui/"]
     Tab["GuideSidebarTab.svelte"]
     Nav["categories.ts (+guide-sidebar)"]
+    Cat["model/catalog.ts"]
   end
 
   subgraph Store["stores/"]
@@ -21,137 +23,288 @@ flowchart TB
   end
 
   subgraph Core["core/ (framework-free)"]
-    Vis["guide-visibility.ts feature"]
-    Sty["guide-styling.ts feature"]
-    FSM["guide-sidebar-state.ts<br/>(GuideSidebarStateMachine, singleton guideSidebarFSM)"]
-    Vis -->|run: enter mode| FSM
-    Vis -->|restore: exit| FSM
-    FSM -->|strip guide-persistent-and-visible| MH["ytd-masthead"]
-    FSM -->|strip opened/persistent| Drawer["tp-yt-app-drawer#guide"]
-    Vis -->|css: mini-guide display:none| YTStyle["&lt;style&gt; (registry-driven)"]
-    Sty -->|css: width var + offset + hide rules| YTStyle
-    Sty -->|run: width marker data-yt-tweaks-guide-width| DOM["ytd-app / drawer / ytd-guide-renderer DOM"]
+    Feat["features/guide.ts<br/>(FeatureV2: id guide)"]
+    Res["guide/resolve.ts<br/>resolveGuide → GuidePlan"]
+    Css["guide/css.ts<br/>single CSS owner"]
+    Rec["guide/dom/reconcile.ts"]
+    Ord["guide/dom/reorder.ts"]
+    Keys["guide/entries/keys.ts"]
+    Sel["guide/entries/selectors.ts"]
+    Router["next/core.ts<br/>(dirty-scope router)"]
+    Feat --> Res
+    Feat --> Css
+    Feat --> Rec
+    Css --> Sel
+    Sel --> Keys
+    Rec --> Ord
+    Rec --> Keys
+    Router -->|apply(scope, ctx)| Feat
+    Css -->|rules| NextStyle["&lt;style id=yt-tweaks-next-css&gt;"]
   end
 
   Tab -->|setByPath| S
-  S -->|settings via ctx| Vis
-  S -->|settings via ctx| Sty
+  Cat --> Tab
   Nav --> Tab
+  S -->|settings via ctx| Feat
 ```
 
-## Visibility FSM
+Boot wiring: `observer.ts` starts the router (`startNextCore`) and forwards live-apply/page
+changes (`applyNow`); `system-toggle.ts` disposes the domain on the kill-switch
+(`resetNextCore`).
 
-```mermaid
-stateDiagram-v2
-  [*] --> inactive
-  inactive --> default : enter(default)
-  inactive --> hideForced : enter(hide-forced)
-  inactive --> hideOverrideClosed : enter(hide-override)
-  state hideForced {
-    [*] -> stripped
-    stripped -> stripped : no observer, no toggle
-  }
-  hideForced --> inactive : exit()
-  hideOverrideClosed --> hideOverrideOpened : attr set by YT native toggle
-  hideOverrideOpened --> hideOverrideClosed : attr removed by YT native toggle
-  hideOverrideClosed --> inactive : exit()
-  hideOverrideOpened --> inactive : exit()
-  default --> inactive : exit()
-```
-
-- **hide-forced**: `enter()` removes `guide-persistent-and-visible` from `ytd-masthead`
-  AND `opened`/`persistent` from `tp-yt-app-drawer#guide` — YT's native JS layout then
-  collapses drawer + content shift itself. `display:none` on the drawer was deliberately
-  NOT used (it would break YT's reflow). Only the mini-guide is hidden via CSS.
-- **hide-override**: attribute removed once (guide starts closed); a read-only
-  MutationObserver on `guide-persistent-and-visible` mirrors YT's native hamburger toggle
-  into the FSM state (state-sync only — no re-stripping, YT may win).
-- **No click interceptor**: YT's native toggle runs through untouched (Phase 8 decision).
-
-**Conflict resolution** (in the feature, not the FSM — the FSM does not know
-`hideHamburger`):
+## Resolver + Invariants
 
 ```mermaid
 flowchart LR
-  Vis2["guide.visibility"] --> HideOverride["hide-override"]
-  HideHamburger["styling.masthead.hideHamburger = true"] --> Dead["native toggle path dead"]
-  HideOverride --> Dead
-  Dead -->|"fallback, logged once (debug)"| Forced["effective mode: hide-forced"]
+  Surface["guide.surface"] --> Plan["GuidePlan"]
+  Presentation["guide.presentation"] --> Plan
+  Launcher["guide.launcher"] --> Plan
+  Width["guide.width"] --> Plan
+  Plan -->|standard| Standard["no surface mutation"]
+  Plan -->|hidden| Hidden["no mini-guide, no drawer, offset 0, launcher hidden"]
+  Plan -->|drawer-only| Drawer["mini-guide suppressed"]
+  Drawer -->|docked| Docked["offset 0 closed; native/preset offset open"]
+  Drawer -->|float| Overlay["constant offset 0, z-index 2010, scrim, content stack capped,<br/>milky surface on the guide panel"]
+  Drawer -->|pinned| Pinned["forced open, preset offset"]
 ```
 
-## Width Presets + Content Offset
+Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
 
-```mermaid
-flowchart TB
-  subgraph DrawerDOM["guide DOM (guide-full fixture, captured 2026-08-22)"]
-    App["ytd-app"]
-    Draw["tp-yt-app-drawer#guide (width 240px native)"]
-    Rend["ytd-guide-renderer (appears twice)"]
-    PM["#page-manager (content container)"]
-    App -->|set var --app-drawer-width| Draw
-  end
+- `surface: standard` → YT owns the open/closed state; `presentation` is ignored.
+- `surface: hidden` → no surface and no trigger (`launcher` is forced to `hidden`).
+- drawer surfaces: `launcher: hidden` ⟺ `presentation: pinned` (a drawer without a trigger
+  can only be permanently open).
 
-  Preset["guide.width preset (ADR 0006)"] -->|default| Native["240px - no mutation"]
-  Preset -->|compact| Px200["200px width override on drawer + renderers"]
-  Preset -->|large| Px280["280px width override on drawer + renderers"]
-  Px200 --> Offset["content offset on #page-manager:<br/>margin-left = preset px<br/>padding-left = 0 (kills native 240px)"]
-  Px280 --> Offset
-```
+## Offset and Width
 
-**Why `padding-left: 0` + `margin-left`**: YT natively pads `#page-manager` by 240px.
-Setting margin in addition would double the offset; setting only the width leaves a gap.
-Killing the native padding and setting our own margin makes the total offset exactly the
-preset — no doubling.
+- **One carrier pair.** `ytd-app { --ytd-mini-guide-width: 0 }` plus zeroed `#content` removes
+  the mini-guide's reserved rail; `#page-manager` carries the single explicit offset
+  (`padding-left`, `margin-left: 0`). `standard` emits neither rule and keeps YT's native slot.
+- `docked` overrides the closed state with offset 0 and the open state with the effective width
+  (`width` preset or native 240px). `pinned` uses that offset permanently.
+- `float` keeps the offset at 0 permanently; the content never reflows, so the player
+  needs no relayout.
+- **Content stacking cap (float).** While the drawer is open, `#page-manager` gets
+  `isolation: isolate`. YouTube's home chip bar only raises itself once it is sticky/frosted and
+  could otherwise outrank the drawer; the cap keeps every content-level stack below the drawer
+  and the scrim without changing the masthead's layer or the drawer's `z-index: 2010`.
+- **Drawer top below the masthead (all drawer surfaces).** The drawer's own header block
+  (`tp-yt-app-drawer#guide #header` = `#guide-button` + `ytd-topbar-logo-renderer`, the drawer's
+  clone of the brand row) is hidden, and the drawer renderer starts at the masthead bottom via
+  `margin-top: var(--ytd-masthead-height, 56px)`. The live `ytd-masthead` is therefore the only
+  top row and renders exactly as configured (the drawer header is not a `ytd-masthead`, so no
+  masthead rule could ever style it). The offset lives on the renderer, never on the drawer host:
+  the host rect is scroll/transform dependent (live probe 2026-12-01: host top -120 while the
+  panel content sits at 0).
+- **Drawer layer (docked/pinned).** The drawer sits at `z-index: 2015` — below the masthead layer
+  (2020), above page content — so the masthead paints the 0–56 band and scrolled guide content
+  can never paint over it. Float keeps `z-index: 2010`.
+- **Masthead backdrop pin (every drawer surface).** `ytd-masthead #frosted-glass` is 112 px
+  (masthead 56 + native chip bar 56) and lives in the masthead layer (2020) — above the panel once
+  the drawer sits below the masthead. While the drawer is open it would veil the panel top at
+  56–112 (the first entry) and, on float, the isolation-capped chip bar. All drawer surfaces
+  therefore pin it to the masthead height while `#guide[opened]`
+  (`ytd-app:has(tp-yt-app-drawer#guide[opened]) #frosted-glass`) so the drawer top and the chips
+  render like `standard`; closed stays native. The home stack extension
+  (`--yt-tweaks-glass-h`, see [feed-chips.md](feed-chips.md)) deliberately uses a custom property
+  and a stylesheet rule instead of an inline height, so this `:has()` rule keeps winning by
+  specificity while the drawer is open.
+- **Float surface (float).** The translucent background and `backdrop-filter` live on the guide
+  panel (`ytd-guide-renderer`), not on the drawer host. The host fills the viewport, so styling it
+  would veil the whole page (chips included) and blur the masthead area; the host and its wrappers
+  stay transparent. The panel surface starts below the masthead and fills the drawer height, so
+  page content, chips and the player outside the panel keep their native rendering (chips remain
+  visible, dimmed by the 25% scrim).
+- `hidden` hides both renderers and forces offset 0.
+- **Width** (`compact` 200px / `large` 280px): `--app-drawer-width` on `ytd-app`, plus
+  `width/min-width/max-width` on the drawer, its `#contentContainer` and `ytd-guide-renderer`.
+  `default` (240px) emits no width rule. Width is a styling tweak and also applies with
+  `surface: standard` (only the open drawer is offset; the collapsed rail keeps its native slot).
+- ! The offset target is verified live (Step 0). `#content` padding and `#page-manager` margin
+  are both zeroed on non-standard surfaces, because YT builds differ in which node reserves the
+  rail. Never add padding and margin on the same node (double offset). A stale watch player
+  after a toggle is handled by one debounced `resize` dispatch.
 
-**Why the `:has(#guide[opened])` scope**: a static margin kept the offset when the drawer
-collapsed (Bug 4 — the freed space stayed empty). The offset now applies only while the
-drawer is open. When collapsed AND `visibility` is `hide-override`/`hide-forced`
-(mini-guide `display:none`), the offset is forced to 0 — YT's native 72px collapsed
-offset would leave a gap next to an invisible mini-guide (Bug 4b). With `visibility:
-default` the visible mini-guide keeps YT's native collapsed offset.
+## Hiding Entries + Groups (CSS-first)
 
-## Styling Toggles
+- Entries and groups are hidden by generated `:has()` rules, not by element markers:
+  `ytd-guide-entry-renderer:has(a[href^="/feed/history"]) { display:none }`,
+  `ytd-guide-section-renderer:has(<signature entry>) { display:none }`.
+- Consequence: a Polymer re-render or SPA navigation cannot leave a stale hidden element
+  behind, because no hidden state lives in JS.
+- `myChannel` is context-scoped:
+  `ytd-guide-section-renderer:has(a[href="/feed/you"]) ytd-guide-entry-renderer:has(a[href^="/@"])`.
+- Empty sections: a section is hidden when **every known entry** of its group is hidden. Dynamic
+  channel entries are not tracked, so a section that contains them stays visible — a documented
+  boundary (CSS cannot test computed visibility).
+- Shorts has no `href`; its rule anchors on `a[title="Shorts"]` and is therefore locale-dependent
+  (de/en). This is the one remaining selector risk.
 
-```mermaid
-flowchart LR
-  ShowIcon["guide.showIcon = false"] --> HideIcons["ytd-guide-entry-renderer .guide-icon + yt-img-shadow → display:none<br/>(expanded guide, text only)"]
-  MiniText["guide.miniText = true"] --> HideTitles["ytd-mini-guide-entry-renderer a#endpoint .title + tp-yt-paper-tooltip → display:none<br/>(icons only; effective with visibility=default)"]
-  Footer["guide.showFooter = false"] --> HideFooter["ytd-guide-renderer #footer → display:none<br/>(links + copyright)"]
-```
+## Reorder + Expander (the only imperative parts)
 
-Specificity note: hiding mini-guide titles anchors on `a#endpoint` (id selector) — YT's
-ShadyCSS scoped rule beats a plain `.title` at equal `!important`.
+- Groups (`#sections`) and entries (`#items`, `#section-items`, `#expanded`) are reordered with
+  minimal `insertBefore` moves, and only after a signature check found an actual deviation.
+  The original child order is snapshotted per container and restored by `disposeGuide()`.
+- Expanders are selected structurally (`ytd-guide-entry-renderer#expander-item` = closed,
+  `ytd-guide-entry-renderer#collapser-item` = open), never by localized title. A click is issued
+  only when the state differs, the inner anchor has no `href` (navigation guard) and the
+  extension has not already expanded this renderer (`data-yt-tweaks-guide-expanded`).
+
+## Forced State + Scrim
+
+- `pinned` sets `guide-persistent-and-visible` on `ytd-masthead` plus `opened`/`persistent` on
+  `tp-yt-app-drawer#guide`; `hidden` removes them. `ytd-app[data-yt-tweaks-guide-forced]` records
+  `open`, `open-existing`, `closed` or `closed-existing`, so leaving the mode undoes exactly what
+  the extension changed: an extension-added open is removed, a natively open guide is restored
+  after `hidden`. No snapshot, no FSM.
+- `float` owns the scrim `[data-yt-tweaks-guide-scrim]` (appended to `ytd-app`,
+  CSS-visible via `:has(#guide[opened])`). The drawer host still spans the viewport, so it sets
+  `pointer-events: none` while open and the panel (`#contentContainer`) opts back in — without
+  this the transparent host swallows every outside click before the scrim (live probe
+  2026-12-01: `elementFromPoint` over the gray area returned `tp-yt-app-drawer#guide`). A scrim
+  click delegates to the live masthead hamburger
+  (`ytd-app > ytd-masthead #guide-button`, then `ytd-masthead #guide-button`); the drawer's own
+  header button is never targeted. The attribute fallback only runs when the hamburger is
+  missing.
+
+## Drawer Top (the live masthead is the only brand row)
+
+- Drawer surfaces hide YouTube's drawer header (`tp-yt-app-drawer#guide #header`). That block is
+  the drawer's own brand row — `#guide-button` plus `ytd-topbar-logo-renderer` (wordmark,
+  country code) — and it is **not** a `ytd-masthead`, so masthead CSS can never restyle it
+  (probe 2026-12-01: `#guide ytd-masthead` does not exist). Keeping it duplicated the top row
+  in docked and ghosted behind the masthead in float.
+- The drawer renderer starts immediately at the masthead bottom, so the first guide entry (e.g.
+  Shorts) is the panel's first row — no empty band, no notch, no header spacer.
+- Only the extension's own masthead bars are hidden inside the drawer (`#yt-tweaks-leftbar`,
+  `#yt-tweaks-rightbar`, `#yt-tweaks-homebar`), so their buttons cannot appear twice when YT
+  clones the masthead into the drawer.
+- Group headers and guide sections are untouched; no blanket drawer header is hidden.
+- This supersedes the 2026-11-28 "keep the native brand header for standard parity" decision
+  (which reversed an earlier hide rule). The `standard` surface keeps YT's native drawer
+  untouched.
+
+## GUI + Migration
+
+- `GuideSidebarTab.svelte` exposes open-on-start, surface, presentation and launcher; the
+  presentation control locks while the surface is `standard`/`hidden`, and choosing `pinned`
+  writes `launcher: hidden` (and vice versa). `guide.miniGuide.iconOnly` is only enabled for
+  `standard`.
+- Group visibility is **one persisted boolean** (`guide.entries.groups.hidden.<id>`) exposed
+  through two views of the same store path: the group card's header switch (inverted:
+  ON = visible) — a real persisted gate, never for symmetry (see
+  [field-model.md](field-model.md)) — and the group-order row's Sichtbar/Verborgen segmented
+  control. No separate override state: toggling either view updates the other. Hiding a group
+  hides it on YouTube, dims and inerts the group card body, and leaves the master
+  `guide.enabled` switch untouched; entry order and per-entry visibility stay stored, so
+  unhiding restores the initial configuration. An all-hidden group map is repaired on load
+  (`migrateLegacySettings`) so the guide can never silently become empty.
+- `guide.showIcon` does not exist: entry icons are always shown (a setting with no reliable
+  effect was removed). The footer remains a separate switch.
+- Legacy mapping (`migrateLegacySettings`): `visibility default|hide-override|hide-forced|
+float-in` → `standard | drawer-only+float | hidden | drawer-only+float`; `autoOpen` →
+  `openOnStart`; `miniText` → `miniGuide.iconOnly`; `hideHamburger` → `launcher`;
+  `menuSidebarMode` maps directly. Retired modes are normalized on load, import and remote
+  adopt: `custom-shell` → `drawer-only`, `popup` → `float`, `guide.shell` is deleted. Legacy
+  keys are removed.
 
 ## Scope Boundaries
 
 ```mermaid
 flowchart TB
   subgraph Supported["Supported (global)"]
-    A1[visibility default / hide-override / hide-forced]
-    A2[conflict fallback hideHamburger + hide-override → hide-forced]
-    A3[width presets compact 200px / large 280px (ADR 0006)]
-    A4[content offset without double-offset or collapse gap]
-    A5[hide expanded-guide entry icons]
-    A6[mini-guide text hide - icons only]
-    A7[guide footer hide]
+    A1["surfaces: standard / drawer-only / hidden"]
+    A2["presentations: docked / float / pinned"]
+    A3["launcher: native or hidden (invariant-locked)"]
+    A4["width presets compact 200px / large 280px (ADR 0006)"]
+    A5["open on start, once per session"]
+    A6["entry/group hiding via generated CSS"]
+    A7["group + entry order via signature-checked DOM moves"]
+    A8["show-more via structural expander state"]
+    A9["overlay scrim + click-to-close + content stacking cap + host pointer-events pass-through"]
+    A10["milky float surface scoped to the guide panel (never the host)"]
+    A11["drawer starts below the masthead; the live masthead is the only brand row"]
   end
 
   subgraph NotSupported["Deliberately not supported"]
-    B1[Free-form width slider - preset enum replaces it (ADR 0006)]
-    B2[Resize-event-based width - triggered YT layout JS and hid the guide]
-    B3[display:none on the drawer - breaks YT's native content-shift reflow]
-    B4[Hamburger icon hiding - masthead features scope]
-    B5[Entry hide/reorder - guide-entries.md scope]
+    B1["reparenting or cloning ytd-guide-renderer"]
+    B2["custom guide content / own data source"]
+    B3["free-form width slider (preset enum, ADR 0006)"]
+    B4["margin-left as content offset (stale watch player)"]
+    B5["display:none on the drawer outside surface=hidden"]
+    B6["snapshot/FSM of YT guide state"]
+    B7["configurable scrim color or float opacity"]
+    B8["tracking dynamic channel entries for empty-section hiding"]
+    B9["clicking navigational expanders (href present)"]
+    B10["styling or replacing the hidden drawer brand header"]
   end
 ```
 
 ## References
 
-- Features: `src/lib/core/features/guide-visibility.ts`, `src/lib/core/features/guide-styling.ts`
-- Helper: `src/lib/core/guide-sidebar-state.ts` (FSM — not a feature, singleton `guideSidebarFSM`)
-- Settings: `src/lib/core/settings.ts` (`GuideSettings`, `GuideVisibility`, `GuideWidthPreset`)
-- GUI: `src/lib/gui/tabs/GuideSidebarTab.svelte`
-- Tests: `src/lib/core/__tests__/guide-sidebar-state.test.ts` (FSM enter/observer/exit/re-enter), `src/lib/core/__tests__/guide-migration.test.ts` (menuSidebarMode → hideHamburger + visibility; width sliders → presets)
-- Decisions: [ADR 0006](../adr/0006-preset-enums-over-freeform-css-inputs.md)
+- Feature: `src/lib/core/features/guide.ts` (registered with `registerNextFeature`)
+- Domain: `src/lib/core/guide/resolve.ts`, `src/lib/core/guide/css.ts`,
+  `src/lib/core/guide/dom/reconcile.ts`, `src/lib/core/guide/dom/reorder.ts`,
+  `src/lib/core/guide/entries/keys.ts`, `src/lib/core/guide/entries/selectors.ts`
+- Foundation: `src/lib/core/next/types.ts`, `src/lib/core/next/core.ts`
+- Wiring: `src/lib/core/observer.ts`, `src/lib/core/system-toggle.ts`
+- Settings: `src/lib/core/settings.ts` (`GuideSettings`, `GuideSurface`, `GuidePresentation`,
+  `GuideLauncher`, `GuideWidthPreset`, migration)
+- GUI: `src/lib/gui/tabs/GuideSidebarTab.svelte`, `src/lib/gui/tabs/MenubarTab.svelte`
+  (launcher field), `src/lib/gui/model/catalog.ts`, `src/lib/gui/i18n-translations.ts`
+- Helpers: `src/lib/core/features/guide-groups.ts` (group definitions + labels)
+- Tests: `src/lib/core/__tests__/guide-resolve.test.ts`,
+  `src/lib/core/__tests__/guide-css.test.ts`, `src/lib/core/__tests__/guide-dom.test.ts`,
+  `src/lib/core/__tests__/guide-migration.test.ts`,
+  `src/lib/core/__tests__/next-core.test.ts`
+- Decisions: [ADR 0065](../adr/0065-dirty-scope-routing-and-reconcile-only-features.md)
+- Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-10-24 — against `src/lib/core/features/guide-visibility.ts`, `src/lib/core/features/guide-styling.ts`, `src/lib/core/guide-sidebar-state.ts`, `src/lib/core/settings.ts` (`GuideSettings`), `src/lib/gui/tabs/GuideSidebarTab.svelte` @ working tree (re-checked 2026-10-25 after the ADR 0007 defaults change: DEFAULT_SETTINGS.guide now ships visibility "hide-override", width "large", miniText true, showMoreDefault true, showFooter false — FSM + CSS logic unchanged; settings.ts comment-only re-pass, no behavior change)
+Verified: 2026-12-07 — the `#guide-button` / expander / collapser selector literals are now
+shared constants in `src/lib/core/guide/entries/keys.ts`, consumed by both
+`src/lib/core/guide/css.ts` and `src/lib/core/guide/dom/reconcile.ts` (WART-2). Still valid as of 2026-12-01 (drawer below the masthead +
+float outside-click) — against
+`src/lib/core/features/guide.ts`, `src/lib/core/guide/resolve.ts`,
+`src/lib/core/guide/css.ts`, `src/lib/core/guide/dom/reconcile.ts`,
+`src/lib/core/guide/dom/reorder.ts`, `src/lib/core/guide/entries/keys.ts`,
+`src/lib/core/guide/entries/selectors.ts`, `src/lib/core/next/core.ts`,
+`src/lib/core/observer.ts`, `src/lib/core/system-toggle.ts`, `src/lib/core/settings.ts`,
+`src/lib/gui/tabs/GuideSidebarTab.svelte`, `src/lib/gui/model/catalog.ts` @ working tree.
+(`src/lib/core/__tests__/guide-css.test.ts`, `src/lib/core/__tests__/guide-dom.test.ts`,
+`e2e/tests/guide-drawer.spec.ts`.)
+2026-12-01: live probe — the drawer header is `#guide #header` (`#guide-button` +
+`ytd-topbar-logo-renderer`), there is no `ytd-masthead` clone in the drawer; panel content starts
+at viewport top (header 0–56, renderer 56); drawer z 2030 docked / 2010 float; the float
+`elementFromPoint` over the gray area returned the drawer host (the scrim never received the
+click). Drawer surfaces now hide the header, start the renderer at the masthead bottom, put
+docked/pinned at z 2015, pin `#frosted-glass` while open, and make the float host pass pointer
+events to the scrim.
+(2026-11-22: the group-order row renders the same Sichtbar/Verborgen segmented control as the
+entry rows, bound to the group card's `guide.entries.groups.hidden.<id>` path — two views of
+one persisted boolean, no separate override state; hiding still leaves `guide.enabled` active.
+2026-11-18 fixes: one offset carrier pair — `--ytd-mini-guide-width: 0` + zeroed `#content`
+and `#page-manager`, explicit width offset on `#page-manager`; width rebuilt with
+`#contentContainer` + `max-width`; `guide.showIcon` removed; group header switches restored
+as real gates. Later: `custom-shell` and `popup` retired, `float` is the only overlay
+presentation, `#page-manager` stacking is capped while the float drawer is open.)
+; 2026-11-18 — ADR consolidation (links repointed, rules moved to design-contracts.md)
+; 2026-11-22: the width preset pills show their px value on the dimmed second line
+; (compact 200, default 240, large 280); the option order stays compact → default → large
+; 2026-11-28: float surface moved from the full-page drawer host to `ytd-guide-renderer`
+; (host transparent, no backdrop-filter) so the milky background no longer veils page, chips or
+; masthead; chips stay visible (dimmed by the scrim) while the drawer is open.
+; 2026-11-28 (later): the 112 px masthead backdrop (`#frosted-glass`, masthead layer 2020) sat
+; above the float drawer (2010) and above the isolation-capped chip bar, veiling the drawer top
+; row and the chips; float now pins the glass to the masthead height while the drawer is open
+; (`ytd-app:has(#guide[opened]) #frosted-glass`), closed stays native.
+; 2026-12-01: the 2026-11-28 "keep the native drawer brand header" decision is superseded —
+; drawer surfaces hide `#guide #header` and start the panel below the masthead; the glass pin
+; applies to every drawer surface, and float passes host pointer events to the scrim.
+
+Pending live verification: the offset carrier on the current YT build (`#content` vs
+`#page-manager`, measured by the probe in the rebuild plan), whether the
+`#items`/`#section-items`/`#expanded` containers are flex or block, and a structural Shorts
+marker. The drawer header/geometry and float hit-testing are confirmed by the 2026-12-01 probe.
+The expander IDs are confirmed from `src/lib/core/features/guide-groups.ts` (IDs on
+`ytd-guide-entry-renderer`, not on the anchor); a freshly captured `guide-full` fixture must
+still confirm them.

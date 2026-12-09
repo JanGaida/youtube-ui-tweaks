@@ -9,10 +9,8 @@ import {
     generateCSS,
     scheduleLiveApply,
     flushLiveApply,
-    restoreForFeature,
     restoreAll,
     validateSettings,
-    composeDefaults,
 } from "../registry";
 import type { Feature } from "../feature.types";
 import type { PageCtx } from "../page";
@@ -22,7 +20,7 @@ import { setLogLevel } from "../log";
 
 /**
  * Pure-logic tests for the FeatureRegistry — dispatch by page, CSS aggregation, live-apply key
- * lookup, validation aggregation, and defaults composition. Uses mock features (no DOM).
+ * lookup, and validation aggregation. Uses mock features (no DOM).
  */
 function makeCtx(page: PageCtx["page"], settings: Settings = structuredClone(DEFAULT_SETTINGS)): PageCtx {
     return { page, locale: "de", settings };
@@ -31,6 +29,11 @@ function makeCtx(page: PageCtx["page"], settings: Settings = structuredClone(DEF
 describe("FeatureRegistry", () => {
     beforeEach(() => {
         resetRegistry();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
     });
 
     describe("registerFeature", () => {
@@ -107,6 +110,67 @@ describe("FeatureRegistry", () => {
             registerFeature({ id: "a", settingsPath: "styling", pages: { home: { run } }, liveApplyKeys: [] });
             runAll(makeCtx("watch"));
             expect(run).not.toHaveBeenCalled();
+        });
+
+        // ! PER-3 regression: on SPA navigation the watch tree stays cached — a feature that
+        //   leaves its page must restore its own listeners/markers, or they keep running.
+        it("restores a feature that has no behavior on the new page", () => {
+            const restore = vi.fn();
+            registerFeature({
+                id: "watch-only",
+                settingsPath: "styling",
+                pages: { watch: { restore } },
+                liveApplyKeys: [],
+            });
+
+            runAll(makeCtx("watch"));
+            restore.mockClear();
+            runAll(makeCtx("home"));
+
+            expect(restore).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not restore a feature present on both pages", () => {
+            const restore = vi.fn();
+            registerFeature({
+                id: "both",
+                settingsPath: "styling",
+                pages: { home: { restore }, search: { restore } },
+                liveApplyKeys: [],
+            });
+
+            runAll(makeCtx("home"));
+            restore.mockClear();
+            runAll(makeCtx("search"));
+
+            expect(restore).not.toHaveBeenCalled();
+        });
+
+        it("never page-exit-restores a '*' wildcard feature", () => {
+            const restore = vi.fn();
+            registerFeature({
+                id: "wild",
+                settingsPath: "styling",
+                pages: { "*": { restore } },
+                liveApplyKeys: [],
+            });
+
+            runAll(makeCtx("home"));
+            restore.mockClear();
+            runAll(makeCtx("watch"));
+
+            expect(restore).not.toHaveBeenCalled();
+        });
+
+        it("does not page-exit-restore on a same-page pass", () => {
+            const restore = vi.fn();
+            registerFeature({ id: "w", settingsPath: "styling", pages: { watch: { restore } }, liveApplyKeys: [] });
+
+            runAll(makeCtx("watch"));
+            restore.mockClear();
+            runAll(makeCtx("watch"));
+
+            expect(restore).not.toHaveBeenCalled();
         });
     });
 
@@ -194,7 +258,7 @@ describe("FeatureRegistry", () => {
                 id: "b",
                 settingsPath: "ads",
                 pages: { home: { restore: restoreB } },
-                liveApplyKeys: ["ads.promo.hideMemberOnly"],
+                liveApplyKeys: ["ads.membership.hideMemberOnly"],
             });
             const applyCss = vi.fn();
             scheduleLiveApply(structuredClone(DEFAULT_SETTINGS), "styling.titleAlign", makeCtx("home"), applyCss);
@@ -220,6 +284,36 @@ describe("FeatureRegistry", () => {
             expect(restore).toHaveBeenCalledOnce();
             vi.useRealTimers();
         });
+
+        it("restores a matched feature even without a behavior for the current page", () => {
+            vi.useFakeTimers();
+            const restore = vi.fn();
+            registerFeature({
+                id: "a",
+                settingsPath: "styling",
+                pages: { home: { restore } },
+                liveApplyKeys: ["styling.titleAlign"],
+            });
+            scheduleLiveApply(structuredClone(DEFAULT_SETTINGS), "styling.titleAlign", makeCtx("watch"), vi.fn());
+            vi.advanceTimersByTime(200);
+            expect(restore).toHaveBeenCalledOnce();
+            vi.useRealTimers();
+        });
+
+        it("dedupes the same restore registered under two pages", () => {
+            vi.useFakeTimers();
+            const restore = vi.fn();
+            registerFeature({
+                id: "a",
+                settingsPath: "styling",
+                pages: { home: { restore }, subscriptions: { restore } },
+                liveApplyKeys: ["styling.titleAlign"],
+            });
+            scheduleLiveApply(structuredClone(DEFAULT_SETTINGS), "styling.titleAlign", makeCtx("watch"), vi.fn());
+            vi.advanceTimersByTime(200);
+            expect(restore).toHaveBeenCalledOnce();
+            vi.useRealTimers();
+        });
     });
 
     describe("flushLiveApply", () => {
@@ -233,28 +327,6 @@ describe("FeatureRegistry", () => {
             });
             flushLiveApply(structuredClone(DEFAULT_SETTINGS), makeCtx("home"), applyCss);
             expect(applyCss).toHaveBeenCalledOnce();
-        });
-    });
-
-    describe("restoreForFeature", () => {
-        it("runs restore for the named feature only", () => {
-            const restoreA = vi.fn();
-            const restoreB = vi.fn();
-            registerFeature({
-                id: "a",
-                settingsPath: "styling",
-                pages: { home: { restore: restoreA } },
-                liveApplyKeys: [],
-            });
-            registerFeature({
-                id: "b",
-                settingsPath: "ads",
-                pages: { home: { restore: restoreB } },
-                liveApplyKeys: [],
-            });
-            restoreForFeature("a", makeCtx("home"));
-            expect(restoreA).toHaveBeenCalledOnce();
-            expect(restoreB).not.toHaveBeenCalled();
         });
     });
 
@@ -319,7 +391,7 @@ describe("FeatureRegistry", () => {
                 settingsPath: "ads",
                 pages: {},
                 liveApplyKeys: [],
-                validate: () => [{ path: "ads.promo.hideMemberOnly", message: "nope" }],
+                validate: () => [{ path: "ads.membership.hideMemberOnly", message: "nope" }],
             });
             const errors = validateSettings(structuredClone(DEFAULT_SETTINGS));
             expect(errors).toHaveLength(2);
@@ -329,22 +401,6 @@ describe("FeatureRegistry", () => {
         it("returns no errors when no features have validators", () => {
             registerFeature({ id: "a", settingsPath: "styling", pages: {}, liveApplyKeys: [] });
             expect(validateSettings(structuredClone(DEFAULT_SETTINGS))).toEqual([]);
-        });
-    });
-
-    describe("composeDefaults", () => {
-        it("merges feature defaults over the base", () => {
-            registerFeature({
-                id: "a",
-                settingsPath: "styling",
-                pages: {},
-                liveApplyKeys: [],
-                defaults: { styling: { titleAlign: "center" } },
-            });
-            const composed = composeDefaults(structuredClone(DEFAULT_SETTINGS));
-            expect(composed.styling.titleAlign).toBe("center");
-            // * Untouched defaults remain.
-            expect(composed.styling.enabled).toBe(DEFAULT_SETTINGS.styling.enabled);
         });
     });
 });

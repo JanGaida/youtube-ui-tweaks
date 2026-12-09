@@ -3,8 +3,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { STYLE_ID, injectCSSString } from "../css";
 
 /**
- * Tests for the shared CSS injector — boot (`applyCSS`) and runtime (observer) both use it,
- * so mount/update semantics and idempotency are covered here.
+ * Tests for the shared CSS injector — boot (`applyAllLive`) and runtime (observer) both inject
+ * through it, so mount/update semantics and idempotency are covered here.
  */
 describe("injectCSSString", () => {
     beforeEach(() => {

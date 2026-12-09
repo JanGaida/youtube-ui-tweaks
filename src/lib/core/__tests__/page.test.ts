@@ -13,6 +13,12 @@ describe("detectPage", () => {
         expect(detectPage(`${base}/watch?v=abc123`)).toBe("watch");
     });
 
+    it("detects embed from /embed/<id> and /embed", () => {
+        expect(detectPage(`${base}/embed/abc123`)).toBe("embed");
+        expect(detectPage(`${base}/embed/abc123?autoplay=1`)).toBe("embed");
+        expect(detectPage(`${base}/embed`)).toBe("embed");
+    });
+
     it("detects subscriptions from /feed/subscriptions", () => {
         expect(detectPage(`${base}/feed/subscriptions`)).toBe("subscriptions");
     });
@@ -49,8 +55,14 @@ describe("detectPage", () => {
         expect(detectPage(`${base}/feed/trending`)).toBe("home");
     });
 
-    it("detects home from /feed/history (fallback)", () => {
-        expect(detectPage(`${base}/feed/history`)).toBe("home");
+    it("detects history from /feed/history", () => {
+        expect(detectPage(`${base}/feed/history`)).toBe("history");
+    });
+
+    it("keeps history detection when ytd-watch-flexy lingers from a previous watch visit", () => {
+        // * History has no ytd-rich-grid-renderer; without the explicit URL branch the lingering
+        //   watch element would win and the history chips would lose their CSS scope.
+        expect(detectPage(`${base}/feed/history`, { has: (sel) => sel === "ytd-watch-flexy" })).toBe("history");
     });
 
     it("detects home from relative URL when no base provided internally", () => {

@@ -1,6 +1,7 @@
 # ADR 0011: Build-time Base64 encoding for static text literals that must not surface as raw text
 
-- Status: accepted (2026-10-31)
+- Status: accepted (2026-10-31; amended 2026-12-08 — typed i18n catalog is an explicit
+  exception until the P2 evaluation lands)
 - Deciders: human + agent session
 - Applies to: `vite.config.ts` (`__CHANGELOG_B64__` reference pattern), `src/lib/core/encoding.ts`,
   `src/lib/gui/about-changelog.ts`, `src/lib/gui/i18n.svelte.ts` (candidate),
@@ -44,6 +45,10 @@ appear.
       the compiled output, **must not** appear as a raw string literal in `src/`.
     - Short identifiers, CSS selector strings, log tags, and enum values stay raw:
       debuggability and grep-ability take precedence there.
+    - **Documented exception (2026-12-08):** the typed translation catalog
+      (`src/lib/gui/i18n-translations.ts`) stays raw until the P2 evaluation is completed —
+      its compile-time `keyof typeof TRANSLATIONS.en` typing and the text gate take
+      precedence over bundle appearance. P2 below records the open evaluation.
 2. **Unified mechanism:** build-time Base64 through Vite, decoded at runtime by
    `decodeText` from `src/lib/core/encoding.ts`. No new `@grant`, no CSP exposure,
    no runtime fetch. Base64 is **not** confidentiality (ADR 0010) — the only goal

@@ -1,8 +1,9 @@
 # Architecture: System Toggles + Anonymize Layer
 
 > Toggle architecture for the global kill-switch (`system.tweaksEnabled`) and the anonymize
-> layer (`system.anonymize`). Both live in the settings JSON, are UI-controllable in the System
-> tab (prod + dev), and have dev-only TM-menu entries. Diagrams depict relationships, structure,
+> layer (`system.anonymize`). Both live in the settings JSON and are UI-controllable in the
+> System tab (prod + dev) through two-state segmented controls (`Aktiv`/`Inaktiv`, boolean
+> `onChange`); both also have dev-only TM-menu entries. Diagrams depict relationships, structure,
 > and boundaries — no implementation details.
 
 ## Component Structure
@@ -10,14 +11,14 @@
 ```mermaid
 flowchart LR
   subgraph GUI["GUI (SystemTab.svelte)"]
-    Switch["Switch (onChange)"]
+    StateControl["Segmented state control (bool, onChange)"]
   end
 
   subgraph Core["core/"]
     SysToggle["system-toggle.ts<br/>(setTweaksEnabled, applyToggleState)"]
     Anon["anonymize.ts<br/>(setAnonymize, applyAnonymize)"]
     Observer["observer.ts"]
-    CSS["css.ts (applyCSS)"]
+    CSS["css.ts (injectCSSString)"]
     Registry["registry.ts (restoreAll)"]
   end
 
@@ -29,8 +30,8 @@ flowchart LR
     TM["GM_registerMenuCommand"]
   end
 
-  Switch -->|onChange: enabled| SysToggle
-  Switch -->|onChange: enabled| Anon
+  StateControl -->|onChange: enabled| SysToggle
+  StateControl -->|onChange: enabled| Anon
   TM -->|click: setTweaksEnabled| SysToggle
   TM -->|click: setAnonymize| Anon
 
@@ -52,20 +53,20 @@ flowchart LR
 ```mermaid
 sequenceDiagram
   participant User
-  participant Switch as SystemTab Switch
+  participant StateControl as SystemTab segmented control
   participant SysToggle as system-toggle.ts
   participant Obs as observer.ts
   participant Reg as registry.ts (restoreAll)
   participant DOM as DOM
 
-  User->>Switch: toggle OFF (system.tweaksEnabled)
-  Switch->>SysToggle: onChange(false) → setTweaksEnabled(false)
+  User->>StateControl: select Inaktiv (system.tweaksEnabled)
+  StateControl->>SysToggle: onChange(false) → setTweaksEnabled(false)
   SysToggle->>SysToggle: store.setByPath + store.save (persist)
   SysToggle->>Obs: stopObserver()
   SysToggle->>DOM: remove #yt-tweaks-css (style element)
   SysToggle->>Reg: restoreAll()
   Reg->>Reg: dedup restore fns across all features
-  Reg->>DOM: restoreText (data-yt-tweaked-original)
+  Reg->>DOM: restoreText (data-yt-tweaks-original)
   Reg->>DOM: restoreAds (data-yt-tweaks-hidden)
   Reg->>DOM: restoreAutoSyncBadge (badge clones + markers)
   Reg->>DOM: restoreMasthead (injected buttons + markers)
@@ -108,6 +109,12 @@ flowchart TB
   Anon -->|off: removes| AnonCSS
 ```
 
+**Blur-strength visibility.** The `Unschärfe-Stärke` row renders only while `system.anonymize`
+is on. The catalog declares the same gate as
+`visibleWhen: { path: "system.anonymize", truthy: true }` (not `disabledBy`), so the metadata
+and the System tab's `{#if anonymizeEnabled}` cannot disagree. Hiding the row never clears the
+stored blur value; it stays part of the tweaks card reset.
+
 ## Scope Boundaries
 
 ```mermaid
@@ -130,6 +137,11 @@ flowchart TB
 - Kill-switch gating + whole-state reset: `src/lib/core/observer.ts` (`restoreAndRunAll`, tweaksEnabled checks in `runOnce`/`runAll`)
 - Store reset/import path: `src/lib/stores/settings.svelte.ts` (`reset`, `importJson`)
 - Boot wiring: `src/main.ts`
+- UI control: `src/lib/gui/components/Segmented.svelte`,
+  `src/lib/gui/tabs/SystemTab.svelte` (see [field-model.md](field-model.md))
 - Related doc: [feature-registry.md](feature-registry.md)
 
-Verified: 2026-10-19 — against `src/lib/core/system-toggle.ts`, `src/lib/core/anonymize.ts` (blur fallback `DEFAULT_SETTINGS.system.anonymizeBlur`), `src/lib/core/observer.ts`, `src/lib/stores/settings.svelte.ts`, `src/main.ts` @ working tree (re-verified after kill-switch gating + restoreAndRunAll changes; re-checked 2026-10-25 after the ADR 0007 defaults change: anonymize.ts blur-fallback comment now points at the curated DEFAULT_SETTINGS.system.anonymizeBlur (4) instead of a hard-coded 12 — mount/blur logic unchanged; re-checked 2026-11-13: guideEntriesRestore now also clears the section-group classification markers, but still does not restore the pre-tweak guide order — documented as an explicit scope limit)
+Verified: 2026-12-07 — the kill-switch paths now persist through `store.save()`, which shares
+the autosave read/validation gate (an invalid tree is never persisted); SPA page exits restore
+page-only features via the registry's page-EXIT pass, so the "clean state" claim also holds
+after navigation. Still valid as of 2026-11-29 — against `src/lib/core/system-toggle.ts`, `src/lib/core/anonymize.ts` (blur fallback `DEFAULT_SETTINGS.system.anonymizeBlur`), `src/lib/core/observer.ts`, `src/lib/stores/settings.svelte.ts`, `src/main.ts`, `src/lib/gui/tabs/SystemTab.svelte`, `src/lib/gui/components/Segmented.svelte` @ working tree (re-verified after kill-switch gating + restoreAndRunAll changes; re-checked 2026-10-25 after the ADR 0007 defaults change: anonymize.ts blur-fallback comment now points at the curated DEFAULT_SETTINGS.system.anonymizeBlur (4) instead of a hard-coded 12 — mount/blur logic unchanged; re-checked 2026-11-13: guideEntriesRestore now also clears the section-group classification markers, but still does not restore the pre-tweak guide order — documented as an explicit scope limit; 2026-11-15: both controls are `bool` segments in SystemTab with Aktiv/Inaktiv options and immediate `onChange` effects — see field-model.md; 2026-11-16: the read-only status section was removed from SystemTab when live diagnostics moved to the About surface — the tweaks/anonymize controls are unchanged — see gui-navigation.md; 2026-11-18 — ADR consolidation (links repointed, rules moved to design-contracts.md); 2026-11-22: the blur-strength row renders only while `system.anonymize` is on — catalog `visibleWhen` replaces `disabledBy`, the stored blur value and the tweaks-card reset are unchanged; 2026-11-29: the CSS node is `css.ts (injectCSSString)` — the unused `applyCSS`/`generateCSS` wrappers were removed)

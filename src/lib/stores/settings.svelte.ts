@@ -1,12 +1,17 @@
 import {
     DEFAULT_SETTINGS,
-    loadSettings,
-    saveSettings,
     deepMergeSettings,
     isSettingsObject,
+    loadSettingsResult,
+    migrateLegacySettings,
+    migrateStoredPayload,
+    sanitizeAutosaveDelay,
+    sanitizeUnitFields,
+    saveSettings,
     type Settings,
 } from "../core/settings";
 import log, { setLogLevel, SCOPES } from "../core/log";
+import { validateSettings } from "../core/registry";
 import {
     applyAllLive,
     scheduleLiveApply,
@@ -21,21 +26,9 @@ import { validation } from "./validation.svelte";
 // ─────────────────────────────────────────────────────────────────────────────
 // * Single source of truth. The GUI binds reactively, core reads via getter.
 //   The `.svelte.ts` file extension is required for runes in non-`.svelte` modules.
-
-const REM_RE = /^\d*\.?\d+rem$/;
-
-/**
- * Validates a text-input value against the rem-format rule.
- *
- * @param value - The input value to validate.
- * @param rem   - When true, the value must match `/^\d*\.?\d+rem$/`; otherwise any non-empty
- *                trimmed string is accepted.
- * @returns True if the value is valid.
- */
-export function isRemValid(value: string, rem: boolean): boolean {
-    if (rem) return REM_RE.test(value.trim());
-    return value.trim().length > 0;
-}
+// * Persistence is owned by the autosave module (`stores/autosave.svelte.ts`) for automatic
+//   writes; this store exposes `persist()` and the explicit whole-tree writers (import/
+//   adoptRemote/restoreSnapshot). It must never import the autosave module (no cycle).
 
 /** Reactive settings store (Svelte 5 Runes). Single source of truth for GUI and core. */
 class SettingsStore {
@@ -43,53 +36,110 @@ class SettingsStore {
     settings = $state<Settings>(structuredClone(DEFAULT_SETTINGS));
 
     /**
+     * JSON snapshot of the last persisted state — the "before" side of {@link dirty}.
+     *
+     * * Updated only by successful writes (or by a clean remote adoption), never by plain edits.
+     */
+    savedSnapshot = $state(JSON.stringify(this.settings));
+
+    /** Serialized working state — one stringify per change, reused by {@link dirty}. */
+    settingsJson = $derived(JSON.stringify(this.settings));
+
+    /** Parsed mirror of {@link savedSnapshot} — the "before" side of the change counter. */
+    savedSettings = $derived(JSON.parse(this.savedSnapshot) as Settings);
+
+    /**
+     * Whether the INITIAL storage read succeeded.
+     *
+     * ! A failed read serves defaults only as an in-memory shape — persisting them would
+     *   overwrite intact storage. Automatic writes (`persist`) refuse while this is false;
+     *   an explicit successful import, refresh or remote adoption clears the lock.
+     */
+    initialReadOk = $state(false);
+
+    /**
      * Loads settings from GM storage into the reactive state and syncs the observer.
      *
      * @returns The loaded settings (falls back to defaults on error).
      */
     load(): Settings {
-        try {
-            this.settings = loadSettings();
-        } catch (e) {
-            log.error(SCOPES.SETTINGS, "loadSettings failed — using defaults", e);
-            this.settings = structuredClone(DEFAULT_SETTINGS);
+        const result = loadSettingsResult();
+        this.settings = result.settings;
+        this.initialReadOk = result.ok;
+        this.savedSnapshot = JSON.stringify(this.settings);
+        if (!result.ok) {
+            log.warn(SCOPES.SETTINGS, "settings loaded without a trusted baseline — autosave disabled", {
+                error: result.error,
+            });
         }
         setCurrentSettings(this.settings);
         return this.settings;
     }
 
-    /** Flushes pending live-applies, persists the settings, and re-applies immediately. */
-    save(): void {
-        flushLiveApply();
-        try {
-            saveSettings(this.settings);
-        } catch {
-            // * saveSettings already logged at error level; keep the panel closable and the
-            //   in-memory state intact (a quota/manager failure must not crash the close handler).
-        }
-        setCurrentSettings(this.settings);
-        applyAllLive(this.settings);
+    /** Whether the working state differs from the last persisted snapshot. */
+    get dirty(): boolean {
+        return this.settingsJson !== this.savedSnapshot;
     }
 
     /**
-     * Resets settings to defaults, persists, and applies the clean state.
+     * Persists the current working state (write + snapshot refresh) — no DOM side effects.
      *
-     * ! Full restore pass required: features that mutated the DOM under the OLD settings
-     *   (e.g. autoSyncBadge mode "hidden") would stay mutated after a plain defaults-apply —
-     *   flushLiveApply() executes any pending keyed restore, restoreAndRunAll() then restores
-     *   EVERYTHING and re-applies from the defaults.
-     *
-     * @returns The default settings now in effect.
+     * @returns True when the GM write succeeded; false when the read lock blocks it or the
+     *          write failed (the state stays dirty).
      */
-    reset(): Settings {
-        const defs = structuredClone(DEFAULT_SETTINGS);
-        this.settings = defs;
-        setLogLevel(defs.debug.logLevel);
-        setCurrentSettings(defs);
+    persist(): boolean {
+        if (!this.initialReadOk) {
+            log.error(SCOPES.SETTINGS, "settings write refused — initial storage read failed");
+            return false;
+        }
+        return this.write(this.settings);
+    }
+
+    /**
+     * Flushes pending live-applies, persists, and re-applies immediately.
+     *
+     * ! Gate parity with the autosave commit: the immediate paths (TM kill-switch, anonymize
+     *   toggle) must never persist an invalid tree either. Validation errors already reach
+     *   the UI via the validation store, so a refused write stays visible and recoverable.
+     */
+    save(): boolean {
         flushLiveApply();
-        saveSettings(defs);
-        restoreAndRunAll(defs);
-        return defs;
+        if (validateSettings(this.settings).length > 0) {
+            log.warn(SCOPES.SETTINGS, "settings save refused — validation errors present");
+            return false;
+        }
+        const persisted = this.persist();
+        setCurrentSettings(this.settings);
+        applyAllLive(this.settings);
+        return persisted;
+    }
+
+    /**
+     * Replaces the whole settings object (undo/import snapshot), persists it and performs the
+     * same full restore pass as import().
+     *
+     * ! A plain setByPath loop would leave DOM mutations from now-disabled features behind
+     *   (e.g. a hidden badge or removed element).
+     *
+     * * Unlike import, a snapshot restore does NOT clear the read lock: it writes a state
+     *   derived from the (possibly untrusted) in-memory object.
+     *
+     * @param snapshot - The complete settings object to restore.
+     * @returns True when the restored state was persisted.
+     */
+    restoreSnapshot(snapshot: Settings): boolean {
+        const next = structuredClone(snapshot);
+        next.gui.autosaveDelayMs = sanitizeAutosaveDelay(next.gui.autosaveDelayMs);
+        sanitizeUnitFields(next);
+        this.settings = next;
+        setLogLevel(next.debug.logLevel);
+        setCurrentSettings(next);
+        flushLiveApply();
+        const persisted = this.persist();
+        restoreAndRunAll(next);
+        validation.revalidate(next);
+        log.info(SCOPES.SETTINGS, "settings snapshot restored", { persisted });
+        return persisted;
     }
 
     /**
@@ -121,12 +171,12 @@ class SettingsStore {
      * @returns The value at the path (or undefined if absent).
      */
     getByPath(path: string): unknown {
-        return path
-            .split(".")
-            .reduce<unknown>(
-                (o, k) => (o as Record<string, unknown>)[k],
-                this.settings as unknown as Record<string, unknown>,
-            );
+        let node: unknown = this.settings;
+        for (const key of path.split(".")) {
+            if (node == null || typeof node !== "object") return undefined;
+            node = (node as Record<string, unknown>)[key];
+        }
+        return node;
     }
 
     /**
@@ -155,8 +205,11 @@ class SettingsStore {
     /**
      * Imports settings from a JSON string, deep-merging over defaults, and applies.
      *
-     * ! Same full restore pass as reset(): DOM mutations from now-disabled features are
+     * ! Same full restore pass as import(): DOM mutations from now-disabled features are
      *   reverted (flushLiveApply pending keys + restoreAndRunAll wholesale).
+     *
+     * * An explicit import is the documented recovery path for an unreadable stored value, so a
+     *   successful write clears the read lock.
      *
      * @param json - The settings JSON string.
      * @throws {SyntaxError} If the JSON is invalid. Throws for non-object payloads too.
@@ -169,15 +222,81 @@ class SettingsStore {
             });
             throw new Error("Invalid settings JSON: not an object");
         }
-        // * Deep-merge over defaults (broken/missing keys fall back to defaults)
+        // * Deep-merge over defaults (broken/missing keys fall back to defaults).
+        // ! Payload migrations run on EVERY entry path (load/import/adopt) — see
+        //   migrateStoredPayload. Without this, an old export silently lost migrated keys.
+        migrateLegacySettings(parsed);
+        migrateStoredPayload(parsed);
         const merged = deepMergeSettings(DEFAULT_SETTINGS, parsed) as Settings;
+        merged.gui.autosaveDelayMs = sanitizeAutosaveDelay(merged.gui.autosaveDelayMs);
+        sanitizeUnitFields(merged);
         this.settings = merged;
         setLogLevel(merged.debug.logLevel);
         setCurrentSettings(merged);
         flushLiveApply();
-        saveSettings(merged);
+        this.write(merged);
         restoreAndRunAll(merged);
+        validation.revalidate(merged);
         log.info(SCOPES.SETTINGS, "settings imported", { topLevelKeys: Object.keys(parsed).length });
+    }
+
+    /**
+     * Adopts a settings object written by another tab (GM value-change listener).
+     *
+     * * Ends up CLEAN by construction: the value IS the persisted state, so the snapshot is
+     *   refreshed together with the assignment (no write-back, no ping-pong). Re-applies the
+     *   DOM because the store drives the page, not just the panel.
+     *
+     * @param raw - The remotely stored settings (JSON string or already-parsed object).
+     * @returns True when the value was adopted.
+     */
+    adoptRemote(raw: unknown): boolean {
+        let parsed: unknown = raw;
+        try {
+            if (typeof raw === "string") parsed = JSON.parse(raw);
+        } catch (e) {
+            log.warn(SCOPES.SETTINGS, "remote settings ignored — invalid JSON", { error: String(e) });
+            return false;
+        }
+        if (!isSettingsObject(parsed)) {
+            log.warn(SCOPES.SETTINGS, "remote settings ignored — unexpected shape", {
+                kind: Array.isArray(parsed) ? "array" : typeof parsed,
+            });
+            return false;
+        }
+        migrateLegacySettings(parsed);
+        migrateStoredPayload(parsed);
+        const merged = deepMergeSettings(DEFAULT_SETTINGS, parsed) as Settings;
+        merged.gui.autosaveDelayMs = sanitizeAutosaveDelay(merged.gui.autosaveDelayMs);
+        sanitizeUnitFields(merged);
+        this.settings = merged;
+        this.initialReadOk = true;
+        this.savedSnapshot = JSON.stringify(this.settings);
+        setLogLevel(merged.debug.logLevel);
+        setCurrentSettings(merged);
+        restoreAndRunAll(merged);
+        validation.revalidate(merged);
+        log.info(SCOPES.SETTINGS, "settings adopted from remote write");
+        return true;
+    }
+
+    /**
+     * Writes a whole settings tree and refreshes the persisted snapshot.
+     *
+     * @param next - The complete settings object that is now in effect.
+     * @returns True when the GM write succeeded.
+     */
+    private write(next: Settings): boolean {
+        try {
+            saveSettings(next);
+        } catch {
+            // * saveSettings already logged at error level; the state stays dirty and the
+            //   caller surfaces a save-failure state instead of crashing.
+            return false;
+        }
+        this.initialReadOk = true;
+        this.savedSnapshot = JSON.stringify(next);
+        return true;
     }
 }
 

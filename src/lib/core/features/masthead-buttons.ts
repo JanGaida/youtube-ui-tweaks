@@ -6,8 +6,9 @@ import { hideMasthead, restoreMasthead } from "../masthead";
 // MARK: masthead-buttons feature — custom topbar buttons + empty-notification hide (DOM)
 // ─────────────────────────────────────────────────────────────────────────────
 // * JS mutation: injects custom buttons (history/subscriptions/playlists/etc.) into separate
-//   left/right bars, and hides the notification bell when empty. Applies globally (masthead is
-//   on every page). Idempotent via a hash over button positions + spacings.
+//   left/right bars, the replacement home button (logoMode "custom-home") into its own bar, and
+//   hides the notification bell when empty. Applies globally (masthead is on every page).
+//   Idempotent via a hash over button positions + spacings + logo/home state.
 
 /**
  * Runs the masthead-buttons DOM pass (delegates to masthead.ts).
@@ -25,7 +26,9 @@ function mastheadButtonsRun(ctx: PageCtx): void {
  * ~ DECISION-LOG: separate left/right bars inserted as flex-children of #container (NOT inside
  *   #start/#buttons) — avoids Create-button conflict + Polymer re-render loops. Align via
  *   margin auto-trick to pull the bar toward the desired neighbor against #container's
- *   space-between. Idempotency via hash to prevent re-inject loops on SPA nav.
+ *   space-between. The replacement home button gets its OWN bar (before the left bar) so
+ *   leftBarAlign cannot move it away from the native logo position; it is gated by
+ *   leftEnabled only (design-contracts.md). Idempotency via hash to prevent re-inject loops on SPA nav.
  */
 export const mastheadButtonsFeature: Feature = {
     id: "masthead-buttons",
@@ -34,7 +37,11 @@ export const mastheadButtonsFeature: Feature = {
         "*": { run: mastheadButtonsRun, restore: restoreMasthead },
     },
     liveApplyKeys: [
-        "styling.masthead.enabled",
+        "styling.masthead.buttonsEnabled",
+        "styling.masthead.leftEnabled",
+        "styling.masthead.logoMode",
+        "styling.masthead.stylingEnabled",
+        "styling.masthead.rightEnabled",
         "styling.masthead.hideNotification",
         "styling.masthead.historyButton",
         "styling.masthead.subscriptionsButton",

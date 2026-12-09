@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS } from "../settings";
  * Fixture test for text-shorten against a REAL captured YouTube home-grid DOM.
  *
  * The fixture holds ORIGINAL YouTube text (captured with tweaks inactive — no
- * `data-yt-tweaked` markers). Tests select nodes by their original text and run the
+ * `data-yt-tweaks-processed` markers). Tests select nodes by their original text and run the
  * real `shortenText` transform on them.
  *
  * * DOM-Fixture: __fixtures__/home-grid-item.fixture.html (captured 2026-08-09, locale=de)
@@ -22,7 +22,7 @@ describe.skipIf(!fixtureExists("home-grid-item"))("text-shorten fixture", () => 
 
     beforeEach(() => {
         settings = structuredClone(DEFAULT_SETTINGS);
-        settings.textShorten.shortenViews = true;
+        settings.textShorten.views.decimals = 1;
         settings.textShorten.shortenDate = true;
         settings.textShorten.dateFormats.years = "Y";
     });
@@ -42,15 +42,15 @@ describe.skipIf(!fixtureExists("home-grid-item"))("text-shorten fixture", () => 
 
     it("shortens a views text node (X Aufrufe → Xk)", () => {
         const { dom } = loadFixture("home-grid-item");
-        // * bug: findMetadataNode takes the FIRST 'Aufrufe' node — in this fixture that is a
-        //   Mio-scale node ("X Mio. Aufrufe" → "X.XM"), not a k-scale one. Select a plain-number
-        //   node (>= 4 digits, no unit) so the k-suffix assertion is actually testing k-scale.
+        // * 2026 lockups render views as a BARE number ("153.829"); the word "Aufrufe" is a
+        //   separate/absent node and the date sits in its own metadata row. Select a plain
+        //   multi-digit number without a unit so the k-suffix assertion tests k-scale.
         const nodes = dom.querySelectorAll<HTMLElement>(".ytContentMetadataViewModelMetadataText");
-        const viewsNode = Array.from(nodes).find((n) => /^\d{4}[\d.,]*\s*Aufrufe$/.test(n.textContent?.trim() ?? ""));
-        expect(viewsNode, "fixture must contain a plain-number views node (e.g. '450.552 Aufrufe')").toBeDefined();
+        const viewsNode = Array.from(nodes).find((n) => /^\d{4}[\d.,]*$/.test(n.textContent?.trim() ?? ""));
+        expect(viewsNode, "fixture must contain a plain-number views node (e.g. '153.829')").toBeDefined();
         shortenText(viewsNode!, settings, "de");
         expect(viewsNode!.textContent).toMatch(/k$/);
-        expect(viewsNode!.dataset.ytTweaked).toBe("1");
+        expect(viewsNode!.dataset.ytTweaksProcessed).toBe("1");
     });
 
     it("shortens a date text node (vor X Jahren → Y)", () => {

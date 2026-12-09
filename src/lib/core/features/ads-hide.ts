@@ -1,44 +1,56 @@
 import type { Feature } from "../feature.types";
 import type { PageCtx } from "../page";
-import type { AdsSettings } from "../settings";
+import { adsHides, type AdsSettings } from "../settings";
 import { hideAds, restoreAds } from "../ads";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: ads-hide feature — premium/big-screen/discover CSS + member-only DOM pass
+// MARK: ads-hide feature — promo/shelf CSS, member-only + join-button hiding
 // ─────────────────────────────────────────────────────────────────────────────
-// * Premium banner + big-screen + discover shelf: pure CSS (display:none !important via :has()).
-// * Member-only grid items + watch-sidebar lockups: pure CSS :has() on the ytBadgeShapeCommerce
-//   badge class (language-independent). The DOM pass covers only the Shorts shelf (title match)
-//   and the member-only shelf text-match fallback on home + subscriptions (where shelves appear).
+// * Premium ads (banner + watch-sidebar suggestion card) + brand-video promo + big-screen +
+//   discover shelf: pure CSS (display:none !important via :has()).
+// * Membership group: members-only grid items + watch-sidebar lockups are pure CSS :has() on the
+//   ytBadgeShapeCommerce badge class (language-independent); the Join button is pure CSS. The DOM
+//   pass covers only the Shorts shelf (title match) and the member-only shelf text-match fallback
+//   on home + subscriptions (where shelves appear).
 
 /**
  * Builds the premium-banner + big-screen + discover-section + gaming + survey CSS rules.
  *
- * Three gated groups (promo / shelves / survey): each group's rules are emitted only when its
- * `enabled` flag is true AND the individual `hide*` toggle is set. Group off → no rules for that
- * group (mirrors `if (!s.enabled) return []` in sibling features).
+ * Four groups (promo / membership / shelves / survey), each with a three-state `mode`. A group's
+ * rules are emitted when `adsHides(mode, hideFlag)` is true: `hide` forces every flag on, `show`
+ * forces every flag off, `granular` follows the stored per-item flag.
  *
- * - Premium banner: promo/dialog renderers.
+ * - Premium ads: promo/dialog renderers + the watch-sidebar suggestion lockup (a /premium link).
+ * - Brand-video promo: standalone `ytd-brand-video-singleton-renderer` tile.
  * - Big-screen / promoted shelves: `ytd-brand-video-shelf-renderer` carrying the
  *   `ytBadgeShapePromoted` badge ("Von YouTube empfohlen" / "Recommended by YouTube").
+ * - Film offers: `ytd-tvfilm-offer-module-renderer` plus its `#offer-module` wrapper in the watch
+ *   sidebar (purchase/rental CTA module, e.g. "Auf YouTube ansehen").
+ * - Partner attribution: the "Vorschlag von …" / "Suggested by …" metadata row in the watch
+ *   metadata's always-shown block (row links an internal video).
+ * - Membership: members-only grid items + watch-sidebar lockups (`ytBadgeShapeCommerce`) and the
+ *   watch-page Join button (`#sponsor-button`).
  * - Discover shelf: `ytd-chips-shelf-with-video-shelf-renderer`.
  * - Game shelves: `ytd-game-card-renderer` + dynamic box-art shelves + Playables mini-game cards.
+ * - Mix shelves: item links carry the mix/radio marker `&start_radio=1`.
  * - Inline survey: `ytd-inline-survey-renderer`.
+ * - Recommendation survey: `yt-slimline-survey-view-model` inside a grid card's
+ *   `lockup-attachments-view-model` (no rich-section wrapper).
  *
  * All are hidden via pure-CSS `:has()` rules on the outer `ytd-rich-section-renderer`
  * (display:none !important). This is more robust than a DOM pass: it covers the entire outer
  * wrapper (no leftover divider/empty space), survives Polymer re-renders (CSS is not cleared by
  * re-render), and is language-independent.
  *
- * @param slice - The ads settings slice (nested: promo / shelves / survey).
+ * @param slice - The ads settings slice (nested: promo / membership / shelves / survey).
  * @returns CSS rule strings.
  */
 function adsCss(slice: unknown): string[] {
     const a = slice as AdsSettings;
     const rules: string[] = [];
 
-    // * Gruppe 1 — Promo (Premium-Banner + Big-Screen + Member-Only via CSS).
-    if (a.promo.enabled && a.promo.hidePremiumBanner) {
+    // * Group 1 — Promo (Premium banner, brand video, large format).
+    if (adsHides(a.promo.mode, a.promo.hidePremiumBanner)) {
         // * Hide the promo renderers themselves — covers top-of-page banners (mealbar/banner-promo)
         // * and the membership-offer dialog, which live OUTSIDE the grid (no rich-section wrapper).
         rules.push(
@@ -52,8 +64,18 @@ function adsCss(slice: unknown): string[] {
         rules.push(
             `ytd-rich-section-renderer:has(ytd-statement-banner-renderer, ytd-banner-promo-renderer, ytd-mealbar-promo-renderer) { display: none !important; }`,
         );
+        // * Watch-sidebar Premium suggestion lockup ("Jetzt auf YouTube Premium upgraden" /
+        // * "1 Monat testen"). Sidebar items are bare yt-lockup-view-model elements; the card's
+        // * thumbnail, title and CTA link to /premium, whereas ytBadgeShapePromoted is the GENERIC
+        // * promoted marker owned by hideBigScreenAds — matching the badge here would hide
+        // * unrelated music/movie promos. Scoped to the sidebar container; fails safe when the
+        // * /premium anchor disappears (under-hide, no collateral).
+        rules.push(
+            `ytd-watch-next-secondary-results-renderer yt-lockup-view-model:has(a[href*="/premium"]) { display: none !important; }`,
+        );
     }
-    if (a.promo.enabled && a.promo.hideMemberOnly) {
+    // * Group 2 — Membership (member-only content + "Become a member" button).
+    if (adsHides(a.membership.mode, a.membership.hideMemberOnly)) {
         // * Hide member-only grid items ("Nur für Kanalmitglieder" / "Members only") — the badge
         // * in the live lockup structure (user-reported 2026-10-24) is
         // * <badge-shape class="… ytBadgeShapeCommerce …"> inside yt-lockup-view-model metadata.
@@ -76,7 +98,22 @@ function adsCss(slice: unknown): string[] {
             `ytd-watch-next-secondary-results-renderer yt-lockup-view-model:has(badge-shape.ytBadgeShapeCommerce) { display: none !important; }`,
         );
     }
-    if (a.promo.enabled && a.promo.hideBigScreenAds) {
+    if (adsHides(a.membership.mode, a.membership.hideMemberButton)) {
+        // * Watch-page "Mitglied werden" / "Join" button. Pure CSS on the stable owner container;
+        // * independent of `watchPage.enabled` and the other watch-page layout tweaks.
+        rules.push(`ytd-watch-metadata #owner #sponsor-button { display: none !important; }`);
+    }
+    if (adsHides(a.promo.mode, a.promo.hideBrandVideoPromo)) {
+        // * Hide the single brand-video promo (e.g. "Mit Premium ansehen" / "Watch with Premium")
+        // * — ytd-brand-video-singleton-renderer, a standalone tile outside the promoted
+        // * ytd-brand-video-shelf-renderer that hideBigScreenAds covers.
+        // * Re-render-safe pure CSS ; the outer rich-section rule removes the wrapper (no grid gap).
+        rules.push(
+            `ytd-brand-video-singleton-renderer { display: none !important; }`,
+            `ytd-rich-section-renderer:has(ytd-brand-video-singleton-renderer) { display: none !important; }`,
+        );
+    }
+    if (adsHides(a.promo.mode, a.promo.hideBigScreenAds)) {
         // * Hide "Von YouTube empfohlen" promoted brand shelves — matched via the
         // * ytBadgeShapePromoted badge class inside a ytd-brand-video-shelf-renderer.
         // * Language-independent (badge-class match, no text-match), so no false positives on
@@ -89,9 +126,36 @@ function adsCss(slice: unknown): string[] {
             `ytd-rich-section-renderer:has(ytd-brand-video-shelf-renderer .ytBadgeShapePromoted) { display: none !important; }`,
         );
     }
+    if (adsHides(a.promo.mode, a.promo.hideFilmOffers)) {
+        // * Hide the film/series purchase & rental offer module ("Auf YouTube ansehen" with
+        // * Kaufen/Verleihen CTAs, e.g. the Paramount+ offer) in the watch sidebar.
+        // * The wrapper #offer-module is guarded by :has(ytd-tvfilm-offer-module-renderer) so a
+        // * reused wrapper holding other offer renderers is never hidden (fail safe). The bare
+        // * renderer selector is the backstop for placements outside the sidebar (e.g. tab or
+        // * relocation modes). Pure CSS — re-render-safe, language-independent.
+        rules.push(
+            `ytd-watch-next-secondary-results-renderer #offer-module:has(ytd-tvfilm-offer-module-renderer), ytd-tvfilm-offer-module-renderer { display: none !important; }`,
+        );
+    }
+    if (adsHides(a.promo.mode, a.promo.hideSuggestedBy)) {
+        // * Hide the partner attribution row ("Vorschlag von …" / "Suggested by …") in the
+        // * always-shown metadata block below the watch description. Rows are
+        // * ytd-metadata-row-renderer; the attribution row's content links an internal video
+        // * (/watch?v=…), which is the language-independent anchor (no text match). Other
+        // * always-shown rows (products/music) link elsewhere and stay untouched.
+        // * The second selector collapses the #always-shown wrapper ONLY when the attribution row
+        // * is its only child — no gap, no sibling over-hide.
+        // ! Never nest :has() inside :has(): Firefox rejects such selectors and drops the whole
+        // ! rule (verified live 2026-11-28 — the row stayed visible). Use :only-child instead.
+        // * Pure CSS :has() — re-render-safe; drift (link format change) under-hides, never
+        // * over-hides.
+        rules.push(
+            `ytd-watch-metadata ytd-metadata-row-container-renderer #always-shown ytd-metadata-row-renderer:has(a[href^="/watch?v="]), ytd-watch-metadata ytd-metadata-row-container-renderer #always-shown:has(> ytd-metadata-row-renderer:only-child a[href^="/watch?v="]) { display: none !important; }`,
+        );
+    }
 
-    // * Gruppe 2 — Shelves (Discover + Shorts + Gaming).
-    if (a.shelves.enabled && a.shelves.hideDiscoverSection) {
+    // * Group 3 — Shelves (Discover + Shorts + Gaming).
+    if (adsHides(a.shelves.mode, a.shelves.hideDiscoverSection)) {
         // * Hide the ENTIRE outer rich-section (not just the inner chips shelf) — the DOM pass
         //   only hid the inner custom element, leaving the outer wrapper visible (empty space +
         //   bottom divider). CSS :has() + !important is re-render-safe (no inline style to clear).
@@ -99,14 +163,14 @@ function adsCss(slice: unknown): string[] {
             `ytd-rich-section-renderer:has(ytd-chips-shelf-with-video-shelf-renderer) { display: none !important; }`,
         );
     }
-    if (a.shelves.enabled && a.shelves.hideGameShelves) {
+    if (adsHides(a.shelves.mode, a.shelves.hideGameShelves)) {
         // * Hide gaming shelves ("Die besten Livespiele" etc.) — ytd-rich-shelf-renderer wrapping
         // * ytd-game-card-renderer (box-art game tiles). Re-render-safe pure CSS :has() on the
         // * outer rich-section — game-card element match, language-independent, no false positives
         // * on normal video shelves. Hides the outer wrapper so no grid gap remains.
         rules.push(`ytd-rich-section-renderer:has(ytd-game-card-renderer) { display: none !important; }`);
     }
-    if (a.shelves.enabled && a.shelves.hideDynamicGameShelves) {
+    if (adsHides(a.shelves.mode, a.shelves.hideDynamicGameShelves)) {
         // * Hide dynamic gaming shelves ("Mehr von diesem Spiel" — game-related video
         // * recommendations). Identified by the has-rounded-box-art-thumbnail-style attribute on
         // * ytd-rich-shelf-renderer (present on game-themed video shelves, absent on the game-tile
@@ -116,7 +180,7 @@ function adsCss(slice: unknown): string[] {
             `ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[has-rounded-box-art-thumbnail-style]) { display: none !important; }`,
         );
     }
-    if (a.shelves.enabled && a.shelves.hidePlayablesShelf) {
+    if (adsHides(a.shelves.mode, a.shelves.hidePlayablesShelf)) {
         // * Hide the Playables shelf ("Playables — Instant-Games, keine Downloads") —
         // * ytd-rich-shelf-renderer wrapping ytd-mini-game-card-view-model portrait game cards
         // * (links to /playables). Distinct from the game-tile shelf (hideGameShelves via
@@ -126,7 +190,7 @@ function adsCss(slice: unknown): string[] {
         // * normal video shelves. Hides the outer wrapper so no grid gap remains.
         rules.push(`ytd-rich-section-renderer:has(ytd-mini-game-card-view-model) { display: none !important; }`);
     }
-    if (a.shelves.enabled && a.shelves.hideContinueWatchingShelf) {
+    if (adsHides(a.shelves.mode, a.shelves.hideContinueWatchingShelf)) {
         // * Hide the "Continue watching" shelf ("Weiter ansehen") — ytd-rich-shelf-renderer whose
         // * item links carry a &t= resume timestamp (e.g. /watch?v=X&t=1005s). No dedicated
         // * element or attribute on this shelf — the resume-timestamp link is the only structural
@@ -140,14 +204,43 @@ function adsCss(slice: unknown): string[] {
             `ytd-rich-section-renderer:has(ytd-rich-shelf-renderer a[href*="&t="]) { display: none !important; }`,
         );
     }
+    if (adsHides(a.shelves.mode, a.shelves.hideMixShelves)) {
+        // * Hide the "Mix" shelves ("Empfohlene Künstler-Mixe" / "Recommended artist mixes") —
+        // * ytd-rich-shelf-renderer whose item links carry the mix/radio marker &start_radio=1
+        // * (e.g. /watch?v=X&list=RDEM…&start_radio=1). No dedicated element or attribute on the
+        // * shelf — the mix link is the only structural marker, language-independent.
+        // * warn: false positive possible on any other shelf containing a mix tile (e.g.
+        // * "Mixes für dich") — accepted trade-off (decided over the localized title-match
+        // * DOM pass, which Polymer re-renders would clear — same rationale as the &t= marker).
+        // * Re-render-safe pure CSS :has() on the outer rich-section — hides the outer wrapper
+        // * so no grid gap remains.
+        rules.push(
+            `ytd-rich-section-renderer:has(ytd-rich-shelf-renderer a[href*="&start_radio=1"]) { display: none !important; }`,
+        );
+    }
 
-    // * Gruppe 3 — Survey (Inline-Sterne-Bewertung).
-    if (a.survey.enabled && a.survey.hideInlineSurvey) {
+    // * Group 4 — Survey (inline star rating + recommendation feedback).
+    if (adsHides(a.survey.mode, a.survey.hideInlineSurvey)) {
         // * Hide the inline star-rating survey ("Wie hat dir dieses Video gefallen?") — wrapped in a
         // * ytd-rich-section-renderer. Re-render-safe pure CSS :has() on the outer rich-section —
         // * element match (ytd-inline-survey-renderer), language-independent, hides the outer
         // * wrapper so no grid gap remains (console-validated: grid closes cleanly).
         rules.push(`ytd-rich-section-renderer:has(ytd-inline-survey-renderer) { display: none !important; }`);
+    }
+    if (adsHides(a.survey.mode, a.survey.hideRecommendationSurvey)) {
+        // * Hide the per-card recommendation survey ("Wie hilfreich ist diese Empfehlung?") — a
+        // * yt-slimline-survey-view-model INSIDE the grid card:
+        // * ytd-rich-item-renderer > #content > yt-lockup-view-model >
+        // * lockup-attachments-view-model > div.ytLockupAttachmentsViewModelAttachment >
+        // * yt-slimline-survey-view-model (user-reported live DOM, 2026-11-17).
+        // * The survey host is the smallest safe hide point; the attachment wrapper removes the
+        // * block itself; the host-collapse rule removes its outer spacing only when the survey
+        // * attachment is the sole element child (other attachments stay intact).
+        // ! No ytd-rich-section-renderer :has() rule here — a shelf that contains a surveyed card
+        // ! would be hidden completely (over-hide). The video card stays visible by design.
+        rules.push(
+            `yt-slimline-survey-view-model, .ytLockupAttachmentsViewModelAttachment:has(yt-slimline-survey-view-model), lockup-attachments-view-model:has(> .ytLockupAttachmentsViewModelAttachment:only-child):has(yt-slimline-survey-view-model) { display: none !important; }`,
+        );
     }
     return rules;
 }
@@ -163,14 +256,15 @@ function adsRun(ctx: PageCtx): void {
 }
 
 /**
- * Ads-hide feature: hides Premium banner (CSS) + big-screen/promoted shelves (CSS :has) +
- * discover shelf (CSS :has) + member-only grid items + watch-sidebar lockups (CSS :has) +
- * shorts shelf + member-only shelves (DOM pass).
+ * Ads-hide feature: hides Premium ads (banner + watch-sidebar card) + brand-video promo (CSS) +
+ * big-screen/promoted shelves (CSS :has) + film purchase/rental offer module (CSS) + partner
+ * attribution row (CSS) + discover/gaming/playables/continue-watching/mix shelves (CSS :has) +
+ * member-only grid items + watch-sidebar lockups (CSS :has) + inline/recommendation surveys
+ * (CSS :has) + shorts shelf + member-only shelves (DOM pass).
  *
- * ! Group gating: three groups (promo / shelves / survey), each with its own `enabled` Super-Switch.
- *   A group's CSS rules + DOM pass are skipped when the group is disabled — mirrors the sibling
- *   features' `if (!s.enabled) return []` pattern. The individual `hide*` toggles only take effect
- *   within an enabled group.
+ * ! Group gating: four groups (promo / membership / shelves / survey), each with a three-state `mode`.
+ *   `show` skips the group's CSS/DOM pass entirely, `hide` applies every item, and `granular`
+ *   follows the stored `hide*` flags (see `adsHides` in settings.ts).
  *
  * * DOM-Fixture: __fixtures__/member-only-lockup.fixture.html (captured 2026-10-24 from a
  *   user-reported live home-grid DOM — badge-shape.ytBadgeShapeCommerce inside the lockup).
@@ -191,18 +285,25 @@ export const adsHideFeature: Feature = {
         "*": { css: adsCss },
     },
     liveApplyKeys: [
-        "ads.promo.enabled",
+        "ads.promo.mode",
         "ads.promo.hidePremiumBanner",
+        "ads.promo.hideBrandVideoPromo",
         "ads.promo.hideBigScreenAds",
-        "ads.promo.hideMemberOnly",
-        "ads.shelves.enabled",
+        "ads.promo.hideFilmOffers",
+        "ads.promo.hideSuggestedBy",
+        "ads.membership.mode",
+        "ads.membership.hideMemberOnly",
+        "ads.membership.hideMemberButton",
+        "ads.shelves.mode",
         "ads.shelves.hideDiscoverSection",
         "ads.shelves.hideShortsShelf",
         "ads.shelves.hideGameShelves",
         "ads.shelves.hideDynamicGameShelves",
         "ads.shelves.hidePlayablesShelf",
         "ads.shelves.hideContinueWatchingShelf",
-        "ads.survey.enabled",
+        "ads.shelves.hideMixShelves",
+        "ads.survey.mode",
         "ads.survey.hideInlineSurvey",
+        "ads.survey.hideRecommendationSurvey",
     ],
 };

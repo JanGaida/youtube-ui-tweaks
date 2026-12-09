@@ -53,7 +53,9 @@ export const SCOPES = {
     MASTHEAD: "masthead",
     GUIDE: "guide",
     PREVIEW: "preview",
+    META_CHANNEL: "meta-channel",
     STARTPAGE: "startpage",
+    SCROLL_TOAST: "scroll-toast",
     ANONYMIZE: "anonymize",
     SYSTEM: "system",
     GUI: "gui",
@@ -287,8 +289,10 @@ const log = {
  * @param label - One of "debug" | "info" | "warn" | "error" | "silent".
  */
 export function setLogLevel(label: string): void {
-    const lvl = LOG_LEVELS[label as SettingsLogLevel];
-    if (lvl === undefined) {
+    // * Own-property guard: `label in LOG_LEVELS` would accept prototype keys such as
+    //   "toString" and store a function as the level (breaking the numeric filter).
+    const lvl = Object.hasOwn(LOG_LEVELS, label) ? LOG_LEVELS[label as SettingsLogLevel] : undefined;
+    if (typeof lvl !== "number") {
         console.warn(
             `%c[${LOG_TAG}]%c WARN %clog`,
             TAG_STYLE,

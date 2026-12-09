@@ -1,0 +1,1641 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   MARK: v12 shell — start, category, chips, palette, info, data
+   ─────────────────────────────────────────────────────────────────────────────
+   * Ported 1:1 from docs/prototypes/menu-redesign/v12.html. Scoped to the panel;
+     uses the tokens defined in panel.css. */
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Start page
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-start-head {
+    margin: 0 0 14px;
+}
+
+.yt-tweaks-start-title {
+    margin: 0;
+    font-size: var(--yt-tweaks-fs-page);
+    font-weight: 600;
+}
+
+.yt-tweaks-start-sub {
+    margin: 2px 0 0;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+/* * The grid is its own query container: the card switches to side-by-side media exactly
+     when `auto-fill` drops to one column. Inline-size containment is safe because the grid
+     width comes from the page (block level), never from its contents. */
+.yt-tweaks-cats {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+    gap: 8px;
+    container-type: inline-size;
+}
+
+/* * Card = preview frame on top + the unchanged icon/text/chevron row below.
+     The card owns the border/background so the preview can bleed to the edges;
+     `overflow: hidden` clips the preview to the 8 px corner radius. */
+.yt-tweaks-cat-card {
+    display: grid;
+    grid-template-rows: auto auto;
+    width: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+    background: var(--yt-tweaks-card);
+    color: var(--yt-tweaks-text);
+    text-align: left;
+    transition:
+        border-color 140ms ease-out,
+        background-color 140ms ease-out;
+}
+
+.yt-tweaks-cat-card:hover {
+    border-color: var(--yt-tweaks-state-border);
+    background: var(--yt-tweaks-state-hover);
+}
+
+/* * `min-width: 0` is load-bearing: as a grid item the row would otherwise keep the
+     min-content width of its nowrap description and push the chevron out of the card. */
+.yt-tweaks-cat-body {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 12px;
+}
+
+/* * 16:9 preview frame, stacked above the text while the grid keeps two or more columns.
+     The height clamp keeps a wide card from turning into a banner; the SVG letterboxes into
+     the remaining space, and because frame and panel share the same background the bands are
+     invisible. Below 568 px the frame moves left of the text (see the container query). */
+.yt-tweaks-cat-media {
+    /* * Single ink for every scene glyph and filled symbol: one source for the
+         brightest preview layer. Scenes never carry their own white value. */
+    --yt-tweaks-pv-ink: #ffffff;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    max-height: 220px;
+    overflow: hidden;
+    border-bottom: 1px solid var(--yt-tweaks-border-soft);
+    background: var(--yt-tweaks-bg);
+}
+
+.yt-tweaks-cat-media svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* * Uniform scene safe area: 2 % on both axes leaves a thin air gap around every marked
+     field. Full-bleed fields keep that gap but their corners are rounded by the 8 px card
+     radius (chosen over a full corner gap — see the 2026-12-04 fit amendment). The wrapper
+     preserves the 16:9 scene; the media background forms the matte. No frame, border or
+     extra token. */
+.yt-tweaks-cat-scene {
+    position: absolute;
+    inset: 2%;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Category card previews — schematic SVG diagrams
+   ─────────────────────────────────────────────────────────────────────
+   * Decorative, text-free wireframes in the panel's own neutral layers. Each scene
+     keeps the unchanged context inside `.yt-tweaks-pv-rest` at 35 % and marks the
+     change with a red level.
+
+     Neutral ladder — closed step set, ordered surface → surface-2 → bar-soft → bar:
+        - `.yt-tweaks-pv-surface`    9 %  (scene plates, thumbnails)
+        - `.yt-tweaks-pv-surface-2` 17 %  (cards, chips, avatars)
+        - `.yt-tweaks-pv-bar-soft`  24 %  (soft text lines)
+        - `.yt-tweaks-pv-bar`       36 %  (strong text lines)
+      The ladder was lifted from 6 / 12 / 18 / 30 % so the content stays readable on
+     the `--yt-tweaks-bg` matte at card size. Unchanged context sits in
+     `.yt-tweaks-pv-rest` at 35 % — dimmer than the lifted ladder on purpose: the red
+     mark separates from the context by contrast delta, not by saturation alone (Var 2
+     of `docs/prototypes/preview-signal-contrast/index.html`). `-bar-strong` keeps the
+     single ink.
+
+     Red levels — all derived from the single brand hue:
+       - `.yt-tweaks-pv-hit`         18 % for every marked field of every scene.
+       - `.yt-tweaks-pv-hit-light`   26 % brand for the watch-page player and the ads removal field.
+       - `.yt-tweaks-pv-hit-signal`  32 % of a brand 90 % / white 10 % mix for the history clock
+                                     disc and the active filter chip.
+     No raw rgba/hex; red comes only from the brand hue.
+     Red is only ever a background — a marked chip, toggle or pill is that field
+     with neutral content drawn on top (the active filter chip's label is the one
+     exception: it uses the single `-bar-strong` ink). No element fills, no red
+     strokes, no outlines, no borders.
+
+     Glyph ladder — optical weight ≈ 7.7 % of the glyph size, one ink:
+       - `.yt-tweaks-pv-icon`    1.4 px for 14–20 px stroke glyphs, incl. the ad ban glyph.
+       - `.yt-tweaks-pv-icon-lg` 4.6 px for the 60 px history clock.
+     Filled symbols (plus, arrowhead, play triangle) and the fader knobs use
+     `-bar-strong` and the same ink; the plus follows the glyph weight and always
+     stays filled. */
+.yt-tweaks-pv-surface {
+    fill: rgba(255, 255, 255, 0.09);
+}
+
+.yt-tweaks-pv-surface-2 {
+    fill: rgba(255, 255, 255, 0.17);
+}
+
+.yt-tweaks-pv-bar {
+    fill: rgba(255, 255, 255, 0.36);
+}
+
+.yt-tweaks-pv-bar-soft {
+    fill: rgba(255, 255, 255, 0.24);
+}
+
+.yt-tweaks-pv-bar-strong {
+    fill: var(--yt-tweaks-pv-ink, #ffffff);
+}
+
+.yt-tweaks-pv-icon {
+    fill: none;
+    stroke: var(--yt-tweaks-pv-ink, #ffffff);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* * Large stroke glyph (the 60 px history clock). Same 7.7 % optical weight as the
+     small icon token, so the clock never reads bolder than the rest of the set. */
+.yt-tweaks-pv-icon-lg {
+    fill: none;
+    stroke: var(--yt-tweaks-pv-ink, #ffffff);
+    stroke-width: 4.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.yt-tweaks-pv-rest {
+    opacity: 0.35;
+}
+
+/* * Highlight: the base red level, mixed from the single brand hue so a brand
+     change carries into every scene. 18 % for every marked field; content on a marked
+     field keeps the neutral layers above — the tint is the marking, the white is what
+     sits on it, so the base level may read lighter under content. */
+.yt-tweaks-pv-hit {
+    fill: color-mix(in srgb, var(--yt-tweaks-brand, #ff0000) 18%, transparent);
+}
+
+/* * Lighter step for regions the card must emphasize above the base marking — the
+     watch-page player and the ads removal field. Same brand hue at a higher alpha, so it
+     reads clearly stronger than the 18 % base without a raw color. */
+.yt-tweaks-pv-hit-light {
+    fill: color-mix(in srgb, var(--yt-tweaks-brand, #ff0000) 26%, transparent);
+}
+
+/* * Signal step for the two elements that carry the category's identity rather than a
+     changed page region — the history clock disc and the active filter chip. A small white
+     lift makes it read lighter and more prominent than the base while staying on the brand
+     hue. */
+.yt-tweaks-pv-hit-signal {
+    fill: color-mix(in srgb, color-mix(in srgb, var(--yt-tweaks-brand, #ff0000) 90%, white) 32%, transparent);
+}
+
+/* * Removal: the ads-promotions slot keeps the lighter red field (`-hit-light`) and the
+     centered neutral ban glyph (`-icon` ring + diagonal), but not the video anatomy, because
+     an ad is not a video. The former red hatch was retired in 2026-11 — the rule lives in
+     gui-navigation.md. */
+
+.yt-tweaks-cat-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--yt-tweaks-text);
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-cat-card:hover .yt-tweaks-cat-icon {
+    background: var(--yt-tweaks-state-selected);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-cat-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.yt-tweaks-cat-namerow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.yt-tweaks-cat-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--yt-tweaks-fs-head);
+    font-weight: 600;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cat-desc {
+    overflow: hidden;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* * Meta line = the change label only. The label ellipsizes inside the card width. */
+.yt-tweaks-cat-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-meta);
+    white-space: nowrap;
+}
+
+.yt-tweaks-cat-tag {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yt-tweaks-cat-chev {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--yt-tweaks-text-3);
+    opacity: 0.55;
+    transition:
+        color 140ms ease-out,
+        transform 140ms ease-out;
+}
+
+.yt-tweaks-cat-card:hover .yt-tweaks-cat-chev {
+    color: var(--yt-tweaks-text);
+    opacity: 1;
+    transform: translateX(2px);
+}
+
+/* * Single-column stage (< 568 px: two 280 px cards plus the 8 px gap no longer fit). The
+     scene moves left of the text; the fixed 16:9 width (152-176 px -> 85-99 px tall) keeps
+     the image taller than the ~74 px text block, so the image owns the card height and the
+     text centers beside a full-height frame. The threshold mirrors the grid's
+     `minmax(min(280px, 100%), 1fr)` + 8 px gap — move it together with the grid. */
+@container (max-width: 567.98px) {
+    .yt-tweaks-cat-card {
+        grid-template-columns: clamp(152px, 32cqw, 176px) minmax(0, 1fr);
+        grid-template-rows: auto;
+        align-items: center;
+    }
+
+    .yt-tweaks-cat-media {
+        width: 100%;
+        border-right: 1px solid var(--yt-tweaks-border-soft);
+        border-bottom: 0;
+    }
+
+    /* * The scene already carries the category identity, so the round icon in the body
+         would be a second SVG; it yields its space to the text column. The chevron stays
+         as the click affordance. */
+    .yt-tweaks-cat-icon {
+        display: none;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Category head + sticky bar
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-catbar {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    background: var(--yt-tweaks-bg);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.12s;
+}
+
+.yt-tweaks-content.is-scrolled .yt-tweaks-catbar {
+    border-bottom-color: var(--yt-tweaks-border-soft);
+}
+
+.yt-tweaks-cathead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 14px 20px 12px;
+    background: var(--yt-tweaks-bg);
+}
+
+.yt-tweaks-cathead--atelier {
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+.yt-tweaks-cathead--info {
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+.yt-tweaks-cat-title {
+    flex: 0 1 auto;
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cat-back {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-cat-back:hover {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-nextcat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+    text-align: right;
+    transition: color 140ms ease-out;
+}
+
+.yt-tweaks-nextcat:hover {
+    background: transparent;
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-nextcat:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.yt-tweaks-nextcat-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+    min-width: 0;
+    max-width: 100%;
+    line-height: 1.15;
+}
+
+.yt-tweaks-nextcat-label {
+    color: var(--yt-tweaks-text-3);
+    font-size: 10px;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.yt-tweaks-nextcat-name {
+    max-width: 100%;
+    overflow: hidden;
+    color: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yt-tweaks-nextcat-go {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--yt-tweaks-text-2);
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-nextcat:hover .yt-tweaks-nextcat-go {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Section chips
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-secindex {
+    border-top: 1px solid var(--yt-tweaks-border-soft);
+}
+
+.yt-tweaks-secindex-inner {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 8px 20px;
+}
+
+.yt-tweaks-secindex-track {
+    position: relative;
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+
+.yt-tweaks-secindex-track::-webkit-scrollbar {
+    display: none;
+}
+
+/* * Left-button panning mirrors the segmented track: the grab cursor advertises itself
+     only on an overflowing row, and `user-select: none` keeps a pan from selecting text. */
+.yt-tweaks-secindex-track.is-scrollable {
+    cursor: grab;
+    user-select: none;
+}
+
+.yt-tweaks-secindex-track.is-dragging,
+.yt-tweaks-secindex-track.is-dragging .yt-tweaks-chip {
+    cursor: grabbing;
+}
+
+/* * Section-chip arrows mirror the YouTube chip surface; size and stroke stay v12. */
+.yt-tweaks-secarrow {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--yt-tweaks-chip-bg);
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-secarrow:hover:not(:disabled) {
+    background: var(--yt-tweaks-chip-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-secarrow:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--yt-tweaks-chip-focus);
+}
+
+.yt-tweaks-secarrow:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* * Section chips are YouTube-native (design-contracts.md): 32 px tall, 8 px radius, 12 px
+     inner padding, 14 px/500 — the active chip carries the red fill accent. */
+.yt-tweaks-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--yt-tweaks-chip-bg);
+    color: var(--yt-tweaks-text);
+    white-space: nowrap;
+}
+
+/* * The panel button reset (`font: inherit`) outranks a single class; the panel scope keeps
+     YouTube's 14 px/500/20 px chip typography. */
+.yt-tweaks-panel .yt-tweaks-chip {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+}
+
+.yt-tweaks-chip:hover:not(.is-active) {
+    background: var(--yt-tweaks-chip-hover);
+}
+
+/* * YouTube parity: the active chip is the red fill accent with white text; no border and
+     no bold, so selection never shifts the chip width. */
+.yt-tweaks-chip.is-active {
+    background: var(--yt-tweaks-chip-selected-bg);
+    color: var(--yt-tweaks-selected-text);
+}
+
+.yt-tweaks-chip:focus-visible {
+    outline-color: var(--yt-tweaks-chip-focus);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Command palette
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+}
+
+.yt-tweaks-layer > * {
+    pointer-events: auto;
+}
+
+.yt-tweaks-palette {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: clamp(16px, 8vh, 64px) 16px 16px;
+    background: rgba(0, 0, 0, 0.62);
+}
+
+.yt-tweaks-palette-box {
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 100%);
+    max-height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 12px;
+    background: var(--yt-tweaks-elevated);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.yt-tweaks-palette-inputrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 10px 4px;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 8px;
+}
+
+.yt-tweaks-palette-inputrow .yt-tweaks-ic {
+    color: var(--yt-tweaks-text-3);
+}
+
+.yt-tweaks-palette-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font-size: 16px;
+}
+
+.yt-tweaks-palette-input::placeholder {
+    color: var(--yt-tweaks-text-3);
+}
+
+.yt-tweaks-palette-input:focus-visible {
+    outline: none;
+}
+
+.yt-tweaks-palette-inputrow:focus-within {
+    border-color: var(--yt-tweaks-border-strong);
+}
+
+.yt-tweaks-palette-results {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+}
+
+.yt-tweaks-palette-group + .yt-tweaks-palette-group {
+    border-top: 1px solid var(--yt-tweaks-border-soft);
+    margin-top: 4px;
+    padding-top: 4px;
+}
+
+.yt-tweaks-palette-gtitle {
+    padding: 6px 10px 4px;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    font-weight: 600;
+}
+
+.yt-tweaks-palette-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--yt-tweaks-text);
+    text-align: left;
+    transition:
+        background-color 140ms ease-out,
+        box-shadow 140ms ease-out;
+}
+
+.yt-tweaks-palette-item:hover,
+.yt-tweaks-palette-item.is-active {
+    background: var(--yt-tweaks-state-hover);
+}
+
+.yt-tweaks-palette-item.is-active {
+    background: var(--yt-tweaks-state-selected);
+    box-shadow: inset 2px 0 0 var(--yt-tweaks-focus);
+}
+
+.yt-tweaks-palette-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--yt-tweaks-text);
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-palette-item:hover .yt-tweaks-palette-icon,
+.yt-tweaks-palette-item.is-active .yt-tweaks-palette-icon {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-palette-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.yt-tweaks-palette-title {
+    font-size: var(--yt-tweaks-fs-field);
+    font-weight: 500;
+}
+
+.yt-tweaks-palette-hit {
+    overflow: hidden;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yt-tweaks-palette-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 12px 12px;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-palette-empty p {
+    margin: 0;
+}
+
+.yt-tweaks-palette-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--yt-tweaks-border-soft);
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+}
+
+.yt-tweaks-palette-count {
+    color: var(--yt-tweaks-text-2);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Info surface + changelog
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-info {
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+.yt-tweaks-info-stack {
+    display: grid;
+    gap: 12px;
+}
+
+.yt-tweaks-info-stack .yt-tweaks-cl {
+    margin-top: 0;
+}
+
+.yt-tweaks-info-rows {
+    display: grid;
+}
+
+.yt-tweaks-info-row {
+    display: flex;
+    gap: 14px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--yt-tweaks-border-soft);
+    font-size: var(--yt-tweaks-fs-field);
+}
+
+.yt-tweaks-info-row:last-child {
+    border-bottom: 0;
+}
+
+.yt-tweaks-info-key {
+    flex: 0 0 96px;
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-info-val {
+    min-width: 0;
+}
+
+.yt-tweaks-info-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--yt-tweaks-link);
+    text-decoration: none;
+}
+
+.yt-tweaks-info-link:hover {
+    text-decoration: underline;
+}
+
+/* * About build row: hash chip plus copy/open icon buttons. */
+.yt-tweaks-info-build {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.yt-tweaks-info-code {
+    padding: 1px 5px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 4px;
+    background: var(--yt-tweaks-elevated);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92em;
+    font-variant-numeric: tabular-nums;
+}
+
+.yt-tweaks-info-iconbtn {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+    text-decoration: none;
+    transition:
+        background-color 140ms ease-out,
+        border-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-info-iconbtn:hover {
+    border-color: var(--yt-tweaks-state-border);
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+    text-decoration: none;
+}
+
+.yt-tweaks-info-iconbtn:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 1px;
+    color: var(--yt-tweaks-text);
+}
+
+/* ── Status card (design-contracts.md) ─────────────────────────────────────────── */
+.yt-tweaks-stat-card .yt-tweaks-card-head {
+    align-items: center;
+}
+
+.yt-tweaks-stat-live {
+    display: inline-flex;
+    align-items: center;
+}
+
+.yt-tweaks-stat-livedot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--yt-tweaks-ok);
+    box-shadow: 0 0 0 3px rgba(53, 184, 107, 0.12);
+    animation: yt-tweaks-stat-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes yt-tweaks-stat-pulse {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.45;
+    }
+}
+
+.yt-tweaks-stat-body {
+    display: grid;
+    gap: 10px;
+    padding: 12px 14px 14px;
+}
+
+.yt-tweaks-stat-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+    overflow: hidden;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+    background: var(--yt-tweaks-elevated);
+}
+
+.yt-tweaks-stat-kpi {
+    display: grid;
+    align-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+}
+
+.yt-tweaks-stat-kpi + .yt-tweaks-stat-kpi {
+    border-left: 1px solid var(--yt-tweaks-border-soft);
+}
+
+.yt-tweaks-stat-value {
+    color: var(--yt-tweaks-text);
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.yt-tweaks-stat-value--hero {
+    font-size: 28px;
+    line-height: 1;
+}
+
+.yt-tweaks-stat-label {
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    line-height: 1.3;
+}
+
+.yt-tweaks-stat-hint {
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    line-height: 1.3;
+}
+
+.yt-tweaks-stat-signals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.yt-tweaks-stat-signal {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 9px 4px 8px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 999px;
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-stat-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--yt-tweaks-text-3);
+}
+
+.yt-tweaks-stat-signal.is-on .yt-tweaks-stat-dot {
+    background: var(--yt-tweaks-ok);
+}
+
+.yt-tweaks-stat-signal-label {
+    color: var(--yt-tweaks-text-2);
+    white-space: nowrap;
+}
+
+.yt-tweaks-stat-signal-value {
+    min-width: 0;
+    color: var(--yt-tweaks-text);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.yt-tweaks-stat-context {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+
+.yt-tweaks-stat-contextitem {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-stat-contextlabel {
+    color: var(--yt-tweaks-text-3);
+    white-space: nowrap;
+}
+
+.yt-tweaks-stat-tag {
+    padding: 1px 6px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 4px;
+    background: var(--yt-tweaks-elevated);
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* ── Changelog release cards (design-contracts.md) ─────────────────────────────── */
+.yt-tweaks-cl-card .yt-tweaks-card-head {
+    align-items: center;
+}
+
+.yt-tweaks-cl-cardtitle,
+.yt-tweaks-stat-cardtitle,
+.yt-tweaks-info-cardtitle {
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.yt-tweaks-cl {
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px 0;
+}
+
+.yt-tweaks-cl-release {
+    overflow: hidden;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+    background: var(--yt-tweaks-elevated);
+}
+
+.yt-tweaks-cl-release.is-current {
+    border-color: var(--yt-tweaks-accent-line);
+    background: var(--yt-tweaks-card);
+}
+
+.yt-tweaks-cl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-height: 40px;
+    padding: 8px 12px;
+    list-style: none;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 140ms ease-out;
+}
+
+.yt-tweaks-cl-head::-webkit-details-marker {
+    display: none;
+}
+
+.yt-tweaks-cl-head::marker {
+    content: "";
+}
+
+.yt-tweaks-cl-head:hover {
+    background: var(--yt-tweaks-state-hover);
+}
+
+.yt-tweaks-cl-head:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: -2px;
+}
+
+.yt-tweaks-cl-release[open] > .yt-tweaks-cl-head {
+    border-bottom: 1px solid var(--yt-tweaks-border-soft);
+    background: var(--yt-tweaks-elevated);
+}
+
+.yt-tweaks-cl-release.is-current[open] > .yt-tweaks-cl-head {
+    background: var(--yt-tweaks-accent-soft);
+}
+
+.yt-tweaks-cl-version {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 999px;
+    background: var(--yt-tweaks-elevated);
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cl-release.is-current > .yt-tweaks-cl-head .yt-tweaks-cl-version {
+    border-color: var(--yt-tweaks-accent-line);
+    background: var(--yt-tweaks-accent-soft);
+}
+
+.yt-tweaks-cl-date {
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cl-current {
+    padding: 1px 7px;
+    border: 1px solid var(--yt-tweaks-accent-line);
+    border-radius: 999px;
+    background: var(--yt-tweaks-accent-soft);
+    color: var(--yt-tweaks-tone-feat);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cl-side {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.yt-tweaks-cl-counts {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.yt-tweaks-cl-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cl-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.yt-tweaks-cl-dot--feat {
+    color: var(--yt-tweaks-tone-feat);
+}
+
+.yt-tweaks-cl-dot--fix {
+    color: var(--yt-tweaks-tone-fix);
+}
+
+.yt-tweaks-cl-dot--perf,
+.yt-tweaks-cl-dot--revert {
+    color: var(--yt-tweaks-tone-perf);
+}
+
+.yt-tweaks-cl-dot--docs {
+    color: var(--yt-tweaks-tone-docs);
+}
+
+.yt-tweaks-cl-dot--other {
+    color: var(--yt-tweaks-tone-other);
+}
+
+.yt-tweaks-cl-chevron {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-left: 2px;
+    border-right: 1.6px solid var(--yt-tweaks-text-2);
+    border-bottom: 1.6px solid var(--yt-tweaks-text-2);
+    transform: rotate(45deg);
+    transition: transform 160ms ease-out;
+}
+
+.yt-tweaks-cl-release[open] .yt-tweaks-cl-chevron {
+    transform: rotate(-135deg);
+}
+
+.yt-tweaks-cl-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px 14px;
+}
+
+/* * One tone contract: dot, group title and note bullet read --yt-tweaks-cl-tone. */
+.yt-tweaks-cl-group {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-other);
+}
+
+.yt-tweaks-cl-tone--feat {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-feat);
+}
+
+.yt-tweaks-cl-tone--fix {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-fix);
+}
+
+.yt-tweaks-cl-tone--perf {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-perf);
+}
+
+.yt-tweaks-cl-tone--revert {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-perf);
+}
+
+.yt-tweaks-cl-tone--docs {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-docs);
+}
+
+.yt-tweaks-cl-tone--other {
+    --yt-tweaks-cl-tone: var(--yt-tweaks-tone-other);
+}
+
+.yt-tweaks-cl-grouphead {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.yt-tweaks-cl-grouptitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--yt-tweaks-cl-tone);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.yt-tweaks-cl-groupcount {
+    margin-left: auto;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.yt-tweaks-cl-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.yt-tweaks-cl-note {
+    position: relative;
+    max-width: 78ch;
+    padding-left: 14px;
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-field);
+    line-height: 1.55;
+}
+
+.yt-tweaks-cl-note::before {
+    position: absolute;
+    top: 0.62em;
+    left: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--yt-tweaks-cl-tone);
+    content: "";
+}
+
+.yt-tweaks-cl-scope {
+    display: inline-block;
+    margin-right: 5px;
+    padding: 0 5px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 4px;
+    background: var(--yt-tweaks-elevated);
+    color: var(--yt-tweaks-text-2);
+    font-size: 10px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    vertical-align: 1px;
+}
+
+.yt-tweaks-cl-link {
+    color: var(--yt-tweaks-link);
+    text-decoration: none;
+}
+
+.yt-tweaks-cl-link:hover {
+    text-decoration: underline;
+}
+
+.yt-tweaks-cl-note code {
+    padding: 1px 4px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 4px;
+    background: var(--yt-tweaks-elevated);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92em;
+}
+
+.yt-tweaks-cl-mismatch {
+    margin: 10px 14px 0;
+    color: var(--yt-tweaks-danger);
+    font-size: var(--yt-tweaks-fs-meta);
+    line-height: 1.4;
+}
+
+.yt-tweaks-cl-footer {
+    padding: 10px 14px 14px;
+}
+
+.yt-tweaks-cl-full {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--yt-tweaks-link);
+    font-size: var(--yt-tweaks-fs-meta);
+    text-decoration: none;
+}
+
+.yt-tweaks-cl-full:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 560px) {
+    .yt-tweaks-cl-head {
+        padding: 8px 10px;
+    }
+
+    .yt-tweaks-cl-body {
+        padding: 10px 12px 12px;
+    }
+
+    .yt-tweaks-cl-note {
+        max-width: none;
+    }
+
+    .yt-tweaks-cl-counts {
+        gap: 6px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .yt-tweaks-cl-chevron {
+        transition: none;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Data surface
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-data {
+    display: grid;
+    gap: 12px;
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+.yt-tweaks-data-card .yt-tweaks-card-body {
+    padding-bottom: 12px;
+}
+
+.yt-tweaks-data-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 6px;
+    color: var(--yt-tweaks-danger);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-data-note .yt-tweaks-ic {
+    flex: 0 0 auto;
+    margin-top: 1px;
+}
+
+.yt-tweaks-data-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.yt-tweaks-data-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 8px 0 0;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    line-height: 1.4;
+}
+
+.yt-tweaks-data-status--error {
+    color: var(--yt-tweaks-danger);
+}
+
+.yt-tweaks-data-status--success {
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-import-preview {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+    background: var(--yt-tweaks-sidebar);
+}
+
+.yt-tweaks-import-preview-title {
+    margin: 0 0 6px;
+    font-size: var(--yt-tweaks-fs-field);
+}
+
+.yt-tweaks-import-preview ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-import-preview li + li {
+    margin-top: 2px;
+}
+
+.yt-tweaks-import-reasons {
+    margin: 4px 0 0;
+    padding-left: 16px;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-import-preview-title:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--yt-tweaks-focus);
+    border-radius: 4px;
+}
+
+.yt-tweaks-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: DnD rows — card surface, text-zone drag, preview ghost
+   ───────────────────────────────────────────────────────────────────── */
+/* * Every reorderable row is one card: background + border on the row, the grip/label
+     zone is the drag origin, the control column stays outside it. One line only — the
+     row never stacks, not even at narrow panel widths. Label zone and control split the
+     row 50 : 50 (design-contracts.md). */
+.yt-tweaks-dnd-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    background: var(--yt-tweaks-elevated);
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+    transition:
+        background-color 120ms ease-out,
+        border-color 120ms ease-out;
+}
+
+/* * Same gap above the first card as between cards — the section body applies the same
+     token as its top padding (design-contracts.md). The per-row slot wrapper is the flip target
+     (design-contracts.md), so the gap lives on the slot, not on the card. */
+.yt-tweaks-dnd-slot + .yt-tweaks-dnd-slot {
+    margin-top: var(--yt-tweaks-dnd-gap);
+}
+
+.yt-tweaks-dnd-row:hover:not(.is-disabled) {
+    border-color: var(--yt-tweaks-border);
+    /* * Inset overlay keeps the elevated base instead of replacing it. */
+    box-shadow: inset 0 0 0 999px var(--yt-tweaks-hover);
+}
+
+/* * The slot keeps the dragged row in the flow (the list shows its post-drop
+     order); the 40 % veil separates the preview from the full-row ghost under
+     the pointer. Pointer events stay off while the card travels (design-contracts.md). */
+.yt-tweaks-dnd-row.is-dragging {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+/* * While a row drag is active the pointer may cross any panel surface: the whole panel
+     shows the grab cursor and suppresses text selection for the gesture's duration. */
+.yt-tweaks-panel:has(.yt-tweaks-dnd-row.is-dragging) * {
+    cursor: grabbing !important;
+    user-select: none;
+}
+
+.yt-tweaks-dnd-row.is-disabled {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+/* * No drop line: the preview order opens the real slot at the insertion point,
+     and the 40 % row + full-row ghost carry the position (design-contracts.md). */
+
+/* * Everything except the control: grip + label + the free label-column space. */
+.yt-tweaks-dnd-zone {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 10px;
+    cursor: grab;
+    user-select: none;
+}
+
+.yt-tweaks-dnd-zone:active {
+    cursor: grabbing;
+}
+
+/* * The label never pushes the control: a long label truncates in the free column. */
+.yt-tweaks-dnd-zone .yt-tweaks-field-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* * Control column: the right half of the row, vertically centered. The segmented control
+     keeps its global `width: 100%`, so the pills stretch across that half.
+   ! `.yt-tweaks-field-control` carries `grid-area: control` for the Field grid. The row
+     grid has no such named area, so the item would be placed into implicit tracks and
+     drop below the label (the stacked-card defect) — reset it to auto placement. */
+.yt-tweaks-dnd-row .yt-tweaks-field-control {
+    grid-area: auto;
+    align-items: center;
+    padding: 8px 10px 8px 0;
+}
+
+/* * Full-row preview shell (design-contracts.md). The cloned row carries the card surface;
+     the shell only positions it, adds the lift shadow and blocks interaction.
+     Tokens resolve because panel.css declares the panel token block on
+     `.yt-tweaks-drag-ghost` as well — the ghost lives outside the panel. */
+.yt-tweaks-drag-ghost,
+.yt-tweaks-drag-ghost * {
+    box-sizing: border-box;
+}
+
+.yt-tweaks-drag-ghost {
+    position: fixed;
+    top: 0;
+    left: -9999px;
+    display: block;
+    border-radius: 8px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    will-change: transform;
+    z-index: 2147483647;
+}
+
+.yt-tweaks-drag-ghost .yt-tweaks-dnd-handle {
+    color: var(--yt-tweaks-text-3);
+    cursor: default;
+}
+
+/* * Bare Material glyph: no hover box, only a color step (design-contracts.md). */
+.yt-tweaks-dnd-handle {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--yt-tweaks-text-3);
+    cursor: grab;
+    touch-action: none;
+}
+
+/* * Touch target: the 24 px grip keeps its layout box, the pseudo-element widens the
+     hit area so a finger can start the drag without shifting the label column. */
+.yt-tweaks-dnd-handle::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+}
+
+.yt-tweaks-dnd-handle:hover {
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-dnd-handle:active {
+    cursor: grabbing;
+}
+
+/* * Coarse pointers need a wider grip target; the glyph and the label column stay put. */
+@media (pointer: coarse) {
+    .yt-tweaks-dnd-handle::after {
+        inset: -10px;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Container queries — pages/cathead/palette
+   ───────────────────────────────────────────────────────────────────── */
+@container (max-width: 599px) {
+    .yt-tweaks-cathead {
+        padding: 12px 14px 10px;
+    }
+
+    .yt-tweaks-page {
+        padding: 14px 14px 22px;
+    }
+
+    .yt-tweaks-secindex-inner {
+        padding: 8px 14px;
+    }
+}
+
+@container (max-width: 419px) {
+    .yt-tweaks-cathead {
+        flex-wrap: wrap;
+    }
+
+    /* * Drag rows keep their single-line anatomy at every width (design-contracts.md) — only the
+         ordinary field grid stacks (panel.css). */
+    .yt-tweaks-palette {
+        padding: 16px 10px 10px;
+    }
+}

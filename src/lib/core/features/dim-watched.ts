@@ -1,6 +1,6 @@
 import type { Feature, ValidationError } from "../feature.types";
 import type { PageCtx } from "../page";
-import type { DimWatchedSettings } from "../settings";
+import { DIM_WATCHED_BRIGHTNESS_VALUES, DIM_WATCHED_PROGRESS_STEP_VALUES, type DimWatchedSettings } from "../settings";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: dim-watched feature — desaturate + fade watched grid videos
@@ -13,10 +13,13 @@ import type { DimWatchedSettings } from "../settings";
 //   - grayscale(bucket) on the thumbnail host → partial desaturation for half-watched items
 //   - opacity on the thumbnail host → fades the image proportionally
 //   - opacity on the metadata container → fades title + meta + avatar proportionally
-// * progressSteps "off" = legacy behavior: every watched item gets the full veil
-//   (marker "dimmed-100"). Otherwise items below the first step get no veil (marker "skip").
+// * progressSteps 1 = "1 Stufe": no graduation — every watched item gets the full veil
+//   immediately (marker "dimmed-100"). N > 1 splits the progress into N buckets of 100/N;
+//   items below the first step stay UNMARKED (re-evaluated next pass, so later progress
+//   updates are picked up — KOR-1).
 // * brightness preset controls the FULL-veil endpoint — bucket scaling lerps between
-//   1 (no dim) and the preset opacity (thumb + text gekoppelt).
+//   1 (no dim) and the preset opacity (thumb + text gekoppelt). "off" disables the feature
+//   entirely (the former `enabled` boolean collapsed into this enum, design-contracts.md).
 // * No overlay div injection needed — pure CSS on the marker-scoped selectors.
 // * DOM run pass is idempotent via the marker attribute.
 
@@ -53,13 +56,22 @@ export const TEXT_OPACITY: Record<string, number> = {
     strong: 0.15,
 };
 
-/** progressSteps enum → step size in percent (quarter = 4 buckets of 25, etc.). */
-const STEP_PCT: Record<DimWatchedSettings["progressSteps"], number> = {
-    off: 100,
-    quarter: 25,
-    third: 100 / 3,
-    half: 50,
-};
+/** Shipped default step count — also the defensive fallback for junk persisted values. */
+const DEFAULT_PROGRESS_STEPS = 3;
+
+/**
+ * Normalizes a persisted step count.
+ *
+ * ! A junk value (hand-edited import, legacy profile) must never reach the quantizer: an
+ *   invalid step width would emit `dimmed-NaN` marker selectors that match no CSS rule.
+ *
+ * @param value - Raw `dimWatched.progressSteps` candidate.
+ * @returns A valid step count (1–10) or {@link DEFAULT_PROGRESS_STEPS}.
+ */
+export function normalizeProgressSteps(value: unknown): number {
+    const valid = DIM_WATCHED_PROGRESS_STEP_VALUES as readonly number[];
+    return typeof value === "number" && valid.includes(value) ? value : DEFAULT_PROGRESS_STEPS;
+}
 
 /**
  * stepIntensity enum → curve exponent for the bucket factor (bug #5 fix).
@@ -102,20 +114,23 @@ export function bucketFactor(bucket: number, intensity: DimWatchedSettings["step
  * Quantizes a watch progress (percent) into the bucket value for the given step setting.
  *
  * Downward quantization (D1): `bucket = floor(progress / stepPct) * stepPct` — a 49%-watched
- * video at "half" lands in the 0 bucket (no veil), 81% at "quarter" lands in 75. 100% stays
+ * video at 2 steps lands in the 0 bucket (no veil), 81% at 4 steps lands in 75. 100% stays
  * 100 (never exceeds the preset endpoint). Returns 0 for anything below the first step.
+ * A step count of 1 ("1 Stufe") means no graduation: every watched item gets the full veil.
  *
- * ! Epsilon guard: float step sizes (third = 33.333…) must not let an exact-multiple progress
- *   fall below its own bucket via float truncation (2 × 33.333… / 33.333… must floor to 2).
- * ! Final floor (not round) keeps marker values stable integers: third buckets are 33/66/100.
+ * ! Epsilon guard: float step sizes (3 steps = 33.333…) must not let an exact-multiple
+ *   progress fall below its own bucket via float truncation (2 × 33.333… / 33.333… must
+ *   floor to 2).
+ * ! Final floor (not round) keeps marker values stable integers: 3-step buckets are 33/66/100.
  *
  * @param progressPct - The watch progress in percent (0-100) from the progress-bar segment.
- * @param steps       - The progressSteps enum value.
- * @returns The quantized bucket percent (0 | 25 | 33 | 50 | 66 | 75 | 100).
+ * @param steps       - The progressSteps step count (1-10); junk falls back to the default.
+ * @returns The quantized bucket percent (0 … 100).
  */
-export function quantizeProgress(progressPct: number, steps: DimWatchedSettings["progressSteps"]): number {
-    if (steps === "off") return 100;
-    const stepPct = STEP_PCT[steps];
+export function quantizeProgress(progressPct: number, steps: number): number {
+    const stepCount = normalizeProgressSteps(steps);
+    if (stepCount <= 1) return 100;
+    const stepPct = 100 / stepCount;
     const EPSILON = 1e-6;
     const bucket = Math.floor(progressPct / stepPct + EPSILON) * stepPct;
     if (bucket >= 99.995) return 100;
@@ -124,7 +139,7 @@ export function quantizeProgress(progressPct: number, steps: DimWatchedSettings[
 }
 
 /**
- * Validates the dim-watched slice: brightness must be a known enum value.
+ * Validates the dim-watched slice: brightness must be a known enum value (including "off").
  *
  * @param slice - The dimWatched settings slice.
  * @returns Validation errors (empty when all valid).
@@ -132,17 +147,14 @@ export function quantizeProgress(progressPct: number, steps: DimWatchedSettings[
 function validateDimWatched(slice: unknown): ValidationError[] {
     const s = slice as DimWatchedSettings;
     const errors: ValidationError[] = [];
-    if (!Array.from(Object.keys(THUMB_OPACITY)).includes(s.brightness)) {
+    if (!(DIM_WATCHED_BRIGHTNESS_VALUES as readonly string[]).includes(s.brightness)) {
         errors.push({
             path: "dimWatched.brightness",
-            message: "Must be one of: subtle, light, medium, strong",
+            message: "Must be one of: off, subtle, light, medium, strong",
         });
     }
-    if (typeof s.hoverReveal !== "boolean") {
-        errors.push({ path: "dimWatched.hoverReveal", message: "Must be a boolean" });
-    }
-    if (!Array.from(Object.keys(STEP_PCT)).includes(s.progressSteps)) {
-        errors.push({ path: "dimWatched.progressSteps", message: "Must be one of: off, quarter, third, half" });
+    if (!(DIM_WATCHED_PROGRESS_STEP_VALUES as readonly number[]).includes(s.progressSteps)) {
+        errors.push({ path: "dimWatched.progressSteps", message: "Must be one of: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10" });
     }
     if (!Array.from(Object.keys(STEP_INTENSITY_EXP)).includes(s.stepIntensity)) {
         errors.push({ path: "dimWatched.stepIntensity", message: "Must be one of: subtle, medium, strong" });
@@ -176,32 +188,28 @@ function readProgressPct(item: HTMLElement): number | null {
  * Idempotent via the DIM_MARKER_ATTR — already-processed items are skipped.
  *
  * @param item - The ytd-rich-item-renderer element.
- * @param steps - The progressSteps enum value (bucket quantization).
+ * @param steps - The progressSteps step count (bucket quantization).
  */
 function processItem(item: HTMLElement, steps: DimWatchedSettings["progressSteps"]): void {
-    // * Already processed — skip (idempotency).
-    if (item.hasAttribute(DIM_MARKER_ATTR)) return;
+    // * Already dimmed — skip (idempotency). Only REAL bucket markers are final.
+    // ! Everything unmarked (unwatched, below the first step, late-hydrating overlay) is
+    //   re-evaluated on every pass. YouTube hydrates the progress overlay asynchronously
+    //   after the card render; a permanent "skip" marker used to freeze those items
+    //   undimmed forever (KOR-1).
+    const marker = item.getAttribute(DIM_MARKER_ATTR);
+    if (marker !== null && marker.startsWith(DIM_MARKER_VAL_PREFIX)) return;
 
-    // * Unwatched (no progress-bar overlay) — skip.
-    if (!item.querySelector(WATCHED_SELECTOR)) {
-        item.setAttribute(DIM_MARKER_ATTR, "skip");
-        return;
-    }
+    // * Unwatched (no progress-bar overlay) — leave unmarked, retry on the next pass.
+    if (!item.querySelector(WATCHED_SELECTOR)) return;
 
-    // * Shorts shelf items lack the thumbnail host — skip.
+    // * Shorts shelf items lack the thumbnail host — leave unmarked.
     const thumbHost = item.querySelector<HTMLElement>(THUMBNAIL_HOST_SELECTOR);
-    if (!thumbHost) {
-        item.setAttribute(DIM_MARKER_ATTR, "skip");
-        return;
-    }
+    if (!thumbHost) return;
 
     // * Quantize the watch progress into the dim bucket; below the first step = no veil.
     const progressPct = readProgressPct(item) ?? 100;
     const bucket = quantizeProgress(progressPct, steps);
-    if (bucket <= 0) {
-        item.setAttribute(DIM_MARKER_ATTR, "skip");
-        return;
-    }
+    if (bucket <= 0) return;
 
     item.setAttribute(DIM_MARKER_ATTR, `${DIM_MARKER_VAL_PREFIX}${bucket}`);
 }
@@ -209,13 +217,13 @@ function processItem(item: HTMLElement, steps: DimWatchedSettings["progressSteps
 /**
  * Runs the dim-watched DOM pass: marks all watched grid items with their dim bucket.
  *
- * No-op when `dimWatched.enabled` is false. Idempotent per item via the marker attribute.
+ * No-op when `dimWatched.brightness` is "off". Idempotent per item via the marker attribute.
  *
  * @param ctx - The page context (provides settings).
  */
 function dimRun(ctx: PageCtx): void {
     const cfg = ctx.settings.dimWatched;
-    if (!cfg.enabled) return;
+    if (cfg.brightness === "off") return;
     document.querySelectorAll<HTMLElement>(ITEM_SELECTOR).forEach((item) => {
         processItem(item, cfg.progressSteps);
     });
@@ -254,30 +262,26 @@ function lerpOpacity(fullOpacity: number, bucket: number, intensity: DimWatchedS
  * Applies grayscale + opacity (scaled by bucket) to the thumbnail host and opacity to the
  * metadata container. One rule set per active bucket (marker exact-match keeps CSS cheap).
  *
- * When `hoverReveal` is enabled, adds `:hover` rules that restore full color + opacity on the
- * hovered item (the gray veil disappears on mouse-over).
+ * Hover reveal is always on: every bucket also emits `:hover` rules that restore full color +
+ * opacity on the hovered item (the gray veil disappears on mouse-over) — design-contracts.md.
  *
  * @param slice - The dimWatched settings slice.
  * @returns CSS rule strings.
  */
 function dimCss(slice: unknown): string[] {
     const cfg = slice as DimWatchedSettings;
-    if (!cfg.enabled) return [];
+    if (cfg.brightness === "off") return [];
     const thumbOpacity = THUMB_OPACITY[cfg.brightness] ?? THUMB_OPACITY.medium;
     const textOpacity = TEXT_OPACITY[cfg.brightness] ?? TEXT_OPACITY.medium;
 
-    // * Buckets to emit: legacy "off" = only the full veil (100). Otherwise the step buckets
-    //   above 0 (quarter: 25/50/75/100, third: 33/66/100, half: 50/100). Index-based loop —
-    //   float accumulation (b += 33.333…) would overshoot 100 and drop the last bucket.
+    // * Buckets to emit: 1 step ("1 Stufe") = only the full veil (100). Otherwise the N step
+    //   buckets above 0 (3: 33/66/100, 4: 25/50/75/100). Index-based loop — float
+    //   accumulation (b += 33.333…) would overshoot 100 and drop the last bucket.
+    const stepCount = normalizeProgressSteps(cfg.progressSteps);
+    const stepPct = 100 / stepCount;
     const buckets: number[] = [];
-    if (cfg.progressSteps === "off") {
-        buckets.push(100);
-    } else {
-        const stepPct = STEP_PCT[cfg.progressSteps];
-        const count = Math.round(100 / stepPct);
-        for (let i = 1; i <= count; i++) {
-            buckets.push(quantizeProgress(i * stepPct, cfg.progressSteps));
-        }
+    for (let i = 1; i <= stepCount; i++) {
+        buckets.push(quantizeProgress(i * stepPct, stepCount));
     }
 
     const rules: string[] = [];
@@ -294,33 +298,31 @@ function dimCss(slice: unknown): string[] {
             // * Metadata container (title + meta + avatar): reduced opacity (faded text).
             `${scope} ${METADATA_SELECTOR} { opacity: ${textEff} !important; }`,
         );
-        if (cfg.hoverReveal) {
-            // * Reveal conditions (either triggers full color + opacity):
-            //   1. :hover — cursor over the item (normal case, title hover etc.).
-            //   2. :has(.ytSpecTouchFeedbackShapeHovered) — YouTube's own JS-driven hover class.
-            //      When the inline preview player (mini-player) runs as a SEPARATE overlay, CSS :hover
-            //      breaks (the overlay intercepts pointer events), but YouTube keeps the
-            //      ytSpecTouchFeedbackShapeHovered class on the item's touch-feedback-shape — that's
-            //      JS-driven and stays set as long as the cursor is logically over the item. This is
-            //      the only reliable signal that works while the player overlay is active.
-            //
-            // * Both directions use instant transitions (0s delay) — only the BASE (non-revealed)
-            //   state has the 400ms transition+delay, so the veil fades back slowly when the cursor
-            //   leaves or the player stops, bridging brief DOM restructures without flashing.
-            //
-            // ! Each part of the comma-separated selector list MUST include the full descendant
-            //   chain — CSS comma lists split into independent selectors, so the child combinator
-            //   (space) does NOT carry over from one list item to the next.
-            rules.push(
-                // * Base state: slow fade-back (delayed) — only the LEAVE direction is delayed.
-                `${scope} ${THUMBNAIL_HOST_SELECTOR} { transition: filter 400ms, opacity 400ms !important; transition-delay: 400ms !important; }`,
-                `${scope} ${METADATA_SELECTOR} { transition: opacity 400ms !important; transition-delay: 400ms !important; }`,
-                // * Reveal via :hover OR :has(hovered-class) — instant enter. Each selector in the
-                //   list carries its own descendant combinator to the thumbnail/metadata target.
-                `${scope}:hover ${THUMBNAIL_HOST_SELECTOR}, ${scope}:has(.ytSpecTouchFeedbackShapeHovered) ${THUMBNAIL_HOST_SELECTOR} { filter: none !important; opacity: 1 !important; transition: filter 0s, opacity 0s !important; transition-delay: 0s !important; }`,
-                `${scope}:hover ${METADATA_SELECTOR}, ${scope}:has(.ytSpecTouchFeedbackShapeHovered) ${METADATA_SELECTOR} { opacity: 1 !important; transition: opacity 0s !important; transition-delay: 0s !important; }`,
-            );
-        }
+        // * Reveal conditions (either triggers full color + opacity):
+        //   1. :hover — cursor over the item (normal case, title hover etc.).
+        //   2. :has(.ytSpecTouchFeedbackShapeHovered) — YouTube's own JS-driven hover class.
+        //      When the inline preview player (mini-player) runs as a SEPARATE overlay, CSS :hover
+        //      breaks (the overlay intercepts pointer events), but YouTube keeps the
+        //      ytSpecTouchFeedbackShapeHovered class on the item's touch-feedback-shape — that's
+        //      JS-driven and stays set as long as the cursor is logically over the item. This is
+        //      the only reliable signal that works while the player overlay is active.
+        //
+        // * Both directions use instant transitions (0s delay) — only the BASE (non-revealed)
+        //   state has the 400ms transition+delay, so the veil fades back slowly when the cursor
+        //   leaves or the player stops, bridging brief DOM restructures without flashing.
+        //
+        // ! Each part of the comma-separated selector list MUST include the full descendant
+        //   chain — CSS comma lists split into independent selectors, so the child combinator
+        //   (space) does NOT carry over from one list item to the next.
+        rules.push(
+            // * Base state: slow fade-back (delayed) — only the LEAVE direction is delayed.
+            `${scope} ${THUMBNAIL_HOST_SELECTOR} { transition: filter 400ms, opacity 400ms !important; transition-delay: 400ms !important; }`,
+            `${scope} ${METADATA_SELECTOR} { transition: opacity 400ms !important; transition-delay: 400ms !important; }`,
+            // * Reveal via :hover OR :has(hovered-class) — instant enter. Each selector in the
+            //   list carries its own descendant combinator to the thumbnail/metadata target.
+            `${scope}:hover ${THUMBNAIL_HOST_SELECTOR}, ${scope}:has(.ytSpecTouchFeedbackShapeHovered) ${THUMBNAIL_HOST_SELECTOR} { filter: none !important; opacity: 1 !important; transition: filter 0s, opacity 0s !important; transition-delay: 0s !important; }`,
+            `${scope}:hover ${METADATA_SELECTOR}, ${scope}:has(.ytSpecTouchFeedbackShapeHovered) ${METADATA_SELECTOR} { opacity: 1 !important; transition: opacity 0s !important; transition-delay: 0s !important; }`,
+        );
     }
     return rules;
 }
@@ -341,26 +343,12 @@ function dimCss(slice: unknown): string[] {
 export const dimWatchedFeature: Feature = {
     id: "dim-watched",
     settingsPath: "dimWatched",
+    areaKey: "zones.thumbnail",
     pages: {
         home: { css: dimCss, run: dimRun, restore: restoreDimWatched },
         subscriptions: { css: dimCss, run: dimRun, restore: restoreDimWatched },
         channel: { css: dimCss, run: dimRun, restore: restoreDimWatched },
     },
-    liveApplyKeys: [
-        "dimWatched.enabled",
-        "dimWatched.brightness",
-        "dimWatched.hoverReveal",
-        "dimWatched.progressSteps",
-        "dimWatched.stepIntensity",
-    ],
-    defaults: {
-        dimWatched: {
-            enabled: false,
-            brightness: "medium",
-            hoverReveal: false,
-            progressSteps: "off",
-            stepIntensity: "medium",
-        },
-    },
+    liveApplyKeys: ["dimWatched.brightness", "dimWatched.progressSteps", "dimWatched.stepIntensity"],
     validate: validateDimWatched,
 };

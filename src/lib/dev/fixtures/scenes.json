@@ -1,0 +1,718 @@
+{
+    "version": 1,
+    "scenes": [
+        {
+            "id": "home-grid-item",
+            "label": "Home — Grid Item",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/" },
+            "waitFor": { "selector": "ytd-rich-item-renderer", "minCount": 1, "timeoutMs": 15000 },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "ytd-rich-item-renderer",
+                    "probes": [
+                        ".ytLockupMetadataViewModelStandard",
+                        ".ytContentMetadataViewModelMetadataText",
+                        ".ytLockupMetadataViewModelAvatar",
+                        ".ytLockupMetadataViewModelMenuButton",
+                        ".ytContentMetadataViewModelMetadataRow"
+                    ],
+                    "requiredProbes": [".ytContentMetadataViewModelMetadataText"]
+                },
+                {
+                    "root": ".ytThumbnailViewModelHost",
+                    "limit": 3,
+                    "stylesOnly": true,
+                    "probes": [".ytThumbnailViewModelAspectRatio16By9"]
+                },
+                { "root": ".ytLockupViewModelContentImage", "limit": 3, "stylesOnly": true },
+                { "root": ".ytLockupViewModelHost", "limit": 3, "stylesOnly": true },
+                { "root": "ytd-rich-grid-renderer", "limit": 1, "stylesOnly": true }
+            ],
+            "variants": [
+                {
+                    "id": "logged-out",
+                    "label": "Home — Grid Item (logged out)",
+                    "requires": [{ "selector": "#avatar-btn", "maxCount": 0, "label": "logged out (no avatar button)" }]
+                }
+            ]
+        },
+        {
+            "id": "home-chips",
+            "label": "Home — Filter-Chips",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/" },
+            "actions": [{ "type": "wait", "ms": 1500 }],
+            "waitFor": { "selector": "ytd-feed-filter-chip-bar-renderer", "minCount": 1, "timeoutMs": 15000 },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "ytd-feed-filter-chip-bar-renderer",
+                    "limit": 1,
+                    "probes": [
+                        "#chips-wrapper",
+                        "#chips-content",
+                        "#filter",
+                        "#scroll-container",
+                        "#chips",
+                        "yt-chip-cloud-chip-renderer",
+                        ".ytChipShapeChip",
+                        "#left-arrow",
+                        "#right-arrow"
+                    ],
+                    "requiredProbes": ["#chips-wrapper", "#scroll-container", "#chips"]
+                },
+                {
+                    "root": "ytd-rich-grid-renderer",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["#header", "#contents", "ytd-rich-item-renderer"]
+                }
+            ]
+        },
+        {
+            "id": "history-chips",
+            "label": "Verlauf — Filter-Chips",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/feed/history" },
+            "requires": [{ "selector": "#avatar-btn", "minCount": 1, "label": "eingeloggt (Avatar-Button)" }],
+            "actions": [{ "type": "wait", "ms": 1500 }],
+            "waitFor": {
+                "selector": "chip-bar-view-model",
+                "minCount": 1,
+                "timeoutMs": 15000
+            },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "chip-bar-view-model",
+                    "limit": 1,
+                    "probes": [
+                        ".ytChipBarViewModelChipBarScrollContainer",
+                        ".ytChipBarViewModelChipWrapper",
+                        "chip-view-model",
+                        "chip-shape",
+                        "yt-chip-cloud-chip-renderer",
+                        "yt-chip-cloud-renderer",
+                        ".ytChipShapeChip",
+                        "button[aria-selected=\"true\"]"
+                    ],
+                    "requiredProbes": [".ytChipShapeChip"]
+                },
+                {
+                    "root": ".ytChipBarViewModelChipBarScrollContainer",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": [".ytChipBarViewModelChipWrapper"]
+                },
+                {
+                    "root": ".ytChipBarViewModelChipWrapper",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["chip-view-model"]
+                },
+                {
+                    "root": "chip-view-model",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["chip-shape", ".ytChipShapeChip"]
+                },
+                {
+                    "root": "chip-shape",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": [".ytChipShapeChip"]
+                },
+                {
+                    "root": "chip-bar-view-model .ytChipShapeChip",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": []
+                },
+                {
+                    "root": "ytd-section-list-renderer #header-container",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["#header", "chip-bar-view-model"]
+                },
+                {
+                    "root": "ytd-section-list-renderer #header",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["chip-bar-view-model"]
+                }
+            ]
+        },
+        {
+            "id": "history-list",
+            "label": "Verlauf — Listenzeilen",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/feed/history" },
+            "requires": [{ "selector": "#avatar-btn", "minCount": 1, "label": "eingeloggt (Avatar-Button)" }],
+            "actions": [{ "type": "wait", "ms": 1500 }],
+            "waitFor": {
+                "selector": "ytd-video-renderer, yt-lockup-view-model",
+                "minCount": 1,
+                "timeoutMs": 15000
+            },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "ytd-browse[page-subtype=\"history\"]",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["#contents", "ytd-section-list-renderer", "ytd-item-section-renderer"]
+                },
+                {
+                    "root": "ytd-item-section-renderer",
+                    "limit": 2,
+                    "probes": ["#header", "#contents", "ytd-video-renderer", "yt-lockup-view-model"]
+                },
+                {
+                    "root": "ytd-video-renderer",
+                    "limit": 2,
+                    "probes": [
+                        "#dismissible",
+                        "#thumbnail",
+                        "#details",
+                        "#meta",
+                        "#video-title",
+                        "ytd-video-meta-block"
+                    ]
+                },
+                {
+                    "root": ".ytLockupViewModelHost",
+                    "limit": 2,
+                    "probes": [".ytLockupViewModelContentImage", ".ytThumbnailViewModelHost"]
+                }
+            ]
+        },
+        {
+            "id": "history-shorts",
+            "label": "Verlauf — Shorts-Regal",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/feed/history" },
+            "requires": [
+                { "selector": "#avatar-btn", "minCount": 1, "label": "eingeloggt (Avatar-Button)" },
+                {
+                    "selector": "ytd-reel-shelf-renderer a[href*=\"/shorts/\"]",
+                    "minCount": 1,
+                    "label": "Shorts visible in history"
+                }
+            ],
+            "actions": [{ "type": "wait", "ms": 1500 }],
+            "waitFor": {
+                "selector": "ytd-reel-shelf-renderer a[href*=\"/shorts/\"]",
+                "minCount": 1,
+                "timeoutMs": 15000
+            },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "ytd-browse[page-subtype=\"history\"]",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["#contents", "ytd-section-list-renderer", "ytd-item-section-renderer"]
+                },
+                {
+                    "root": "ytd-item-section-renderer",
+                    "limit": 1,
+                    "probes": ["#header", "#contents", "ytd-reel-shelf-renderer"]
+                },
+                {
+                    "root": "ytd-reel-shelf-renderer",
+                    "limit": 1,
+                    "probes": [
+                        "#header",
+                        "#title",
+                        "#contents",
+                        "yt-horizontal-list-renderer",
+                        "#items",
+                        "ytm-shorts-lockup-view-model-v2",
+                        "ytm-shorts-lockup-view-model",
+                        "a[href*=\"/shorts/\"]"
+                    ],
+                    "requiredProbes": ["a[href*=\"/shorts/\"]"]
+                }
+            ]
+        },
+        {
+            "id": "subscriptions-grid-item",
+            "label": "Subscriptions — Grid Item",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/feed/subscriptions" },
+            "requires": [{ "selector": "#avatar-btn", "minCount": 1, "label": "eingeloggt (Avatar-Button)" }],
+            "waitFor": { "selector": "ytd-rich-item-renderer", "minCount": 1, "timeoutMs": 15000 },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "ytd-rich-item-renderer",
+                    "probes": [
+                        ".ytLockupMetadataViewModelStandard",
+                        ".ytContentMetadataViewModelMetadataText",
+                        ".ytLockupMetadataViewModelAvatar",
+                        ".ytLockupMetadataViewModelMenuButton",
+                        ".ytContentMetadataViewModelMetadataRow"
+                    ],
+                    "requiredProbes": [".ytContentMetadataViewModelMetadataText"]
+                }
+            ]
+        },
+        {
+            "id": "channel-grid-item",
+            "label": "Channel — Grid Item",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "No SPA anchor for /@YouTube — capture manually via \"Capture Scene (current page)…\".",
+            "nav": { "url": "https://www.youtube.com/@YouTube" },
+            "waitFor": {
+                "selector": "ytd-rich-item-renderer, ytd-grid-video-renderer",
+                "minCount": 1,
+                "timeoutMs": 15000
+            },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "ytd-rich-item-renderer, ytd-grid-video-renderer",
+                    "probes": [
+                        ".ytLockupMetadataViewModelStandard",
+                        ".ytContentMetadataViewModelMetadataText",
+                        ".ytLockupMetadataViewModelAvatar",
+                        ".ytLockupMetadataViewModelMenuButton",
+                        ".ytContentMetadataViewModelMetadataRow"
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "channel-chips",
+            "label": "Channel — Filter-Chips",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "No SPA anchor for channel pages — in the \"@YouTube → Videos\" tab, capture manually via \"Capture Scene (current page)…\".",
+            "nav": { "url": "https://www.youtube.com/@YouTube/videos" },
+            "actions": [{ "type": "wait", "ms": 1500 }],
+            "waitFor": {
+                "selector": "yt-tab-shape, yt-chip-cloud-chip-renderer",
+                "minCount": 1,
+                "timeoutMs": 15000
+            },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "yt-tab-group-shape, yt-chip-cloud-renderer, ytd-feed-filter-chip-bar-renderer",
+                    "probes": [
+                        "yt-tab-shape",
+                        "yt-tab-shape[selected]",
+                        "yt-tab-shape[aria-selected=\"true\"]",
+                        "yt-chip-cloud-chip-renderer",
+                        "yt-chip-cloud-chip-renderer[selected]",
+                        ".ytChipShapeChip",
+                        ".ytChipShapeActive",
+                        "#scroll-container",
+                        "#chips",
+                        "#left-arrow",
+                        "#right-arrow"
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "search-grid-item",
+            "label": "Search — Grid Item",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/results?search_query=test" },
+            "actions": [{ "type": "search", "query": "test" }],
+            "waitFor": {
+                "selector": "ytd-video-renderer, ytd-rich-item-renderer",
+                "minCount": 1,
+                "timeoutMs": 15000
+            },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "ytd-video-renderer, ytd-rich-item-renderer",
+                    "probes": [
+                        ".ytLockupMetadataViewModelStandard",
+                        ".ytContentMetadataViewModelMetadataText",
+                        ".ytLockupMetadataViewModelAvatar",
+                        ".ytLockupMetadataViewModelMenuButton",
+                        ".ytContentMetadataViewModelMetadataRow"
+                    ],
+                    "requiredProbes": [".ytContentMetadataViewModelMetadataText"]
+                }
+            ]
+        },
+        {
+            "id": "masthead",
+            "label": "Masthead (Topbar) — any page",
+            "origin": "captured",
+            "capture": "preset",
+            "settleMs": 300,
+            "targets": [
+                {
+                    "root": "ytd-masthead",
+                    "probes": [
+                        "ytd-masthead #container",
+                        "ytd-masthead #start",
+                        "ytd-masthead #center",
+                        "ytd-masthead #end"
+                    ],
+                    "requiredProbes": ["ytd-masthead #container"]
+                }
+            ]
+        },
+        {
+            "id": "guide-full",
+            "label": "Guide (Full Sidebar) — Home",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/" },
+            "actions": [
+                {
+                    "type": "click",
+                    "selector": "#guide-button",
+                    "ifSelectorMissing": "ytd-guide-entry-renderer",
+                    "optional": true,
+                    "waitAfterMs": 800
+                }
+            ],
+            "waitFor": { "selector": "ytd-guide-entry-renderer", "minCount": 5, "timeoutMs": 15000 },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "#guide, ytd-guide-renderer",
+                    "probes": [
+                        "ytd-guide-entry-renderer",
+                        "ytd-guide-entry-renderer a.yt-simple-endpoint",
+                        "ytd-guide-section-renderer",
+                        "#contentContainer",
+                        "#items",
+                        "#section-items",
+                        "#expanded",
+                        "ytd-guide-collapsible-entry-renderer",
+                        "ytd-guide-entry-renderer#expander-item",
+                        "ytd-guide-entry-renderer#collapser-item",
+                        "a#expander-item",
+                        "a#collapser-item",
+                        "#guide #header",
+                        "#guide ytd-topbar-logo-renderer",
+                        "#guide ytd-logo",
+                        "#guide #country-code",
+                        "#guide ytd-masthead",
+                        "#guide #yt-tweaks-leftbar",
+                        "#guide #yt-tweaks-rightbar",
+                        "#guide #yt-tweaks-homebar"
+                    ],
+                    "requiredProbes": ["ytd-guide-entry-renderer", "ytd-guide-section-renderer"]
+                },
+                {
+                    "root": "ytd-app",
+                    "probes": [
+                        "#page-manager",
+                        "ytd-mini-guide-renderer",
+                        "tp-yt-app-drawer#guide",
+                        "ytd-masthead",
+                        "#guide-button",
+                        "ytd-watch-flexy"
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "guide-mini",
+            "label": "Guide (Mini Sidebar) — Home",
+            "origin": "captured",
+            "capture": "preset",
+            "nav": { "url": "https://www.youtube.com/" },
+            "actions": [
+                {
+                    "type": "click",
+                    "selector": "#guide-button",
+                    "ifSelectorPresent": "ytd-guide-entry-renderer",
+                    "optional": true,
+                    "waitAfterMs": 800
+                }
+            ],
+            "waitFor": { "selector": "ytd-mini-guide-entry-renderer", "minCount": 3, "timeoutMs": 15000 },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "ytd-mini-guide-renderer",
+                    "probes": ["ytd-mini-guide-entry-renderer", "ytd-mini-guide-entry-renderer a.yt-simple-endpoint"],
+                    "requiredProbes": ["ytd-mini-guide-entry-renderer"]
+                }
+            ]
+        },
+        {
+            "id": "member-only-badge",
+            "label": "Member-Only Badge — Subscriptions",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "Requires member content on the active account — capture manually via \"Capture Scene (current page)…\".",
+            "nav": { "url": "https://www.youtube.com/feed/subscriptions" },
+            "requires": [{ "selector": "#avatar-btn", "minCount": 1, "label": "eingeloggt (Avatar-Button)" }],
+            "waitFor": { "selector": "ytd-rich-item-renderer", "minCount": 1, "timeoutMs": 15000 },
+            "settleMs": 500,
+            "targets": [
+                {
+                    "root": "ytd-rich-item-renderer",
+                    "probes": ["badge-shape.ytBadgeShapeCommerce", ".ytLockupViewModelMetadata badge-shape"],
+                    "requiredProbes": ["badge-shape.ytBadgeShapeCommerce"]
+                }
+            ]
+        },
+        {
+            "id": "watch-recommendations",
+            "label": "Watch — Recommendations (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "Hand-pasted live-DOM snippet; no preset defined (watch page + video ID unstable)."
+        },
+        {
+            "id": "watch-flexy",
+            "label": "Watch — column layout",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "Native state depends on the window width: wide = two-column, narrow = single-column. Set the window accordingly before the manual capture.",
+            "nav": { "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ" },
+            "waitFor": {
+                "selector": "ytd-watch-next-secondary-results-renderer",
+                "minCount": 1,
+                "timeoutMs": 20000
+            },
+            "settleMs": 1000,
+            "targets": [
+                {
+                    "root": "ytd-watch-flexy",
+                    "limit": 1,
+                    "probes": [
+                        "#columns",
+                        "#primary",
+                        "#primary-inner",
+                        "#below",
+                        "ytd-comments",
+                        "#secondary",
+                        "#secondary-inner",
+                        "#panels",
+                        "ytd-watch-next-secondary-results-renderer",
+                        "ytd-live-chat-frame",
+                        "#player-container",
+                        "ytd-watch-metadata"
+                    ],
+                    "requiredProbes": ["#secondary"]
+                },
+                { "root": "#columns", "limit": 1, "stylesOnly": true },
+                { "root": "#primary", "limit": 1, "stylesOnly": true },
+                { "root": "#secondary", "limit": 1, "stylesOnly": true },
+                { "root": "#secondary-inner", "limit": 1, "stylesOnly": true },
+                { "root": "#player-container", "limit": 1, "stylesOnly": true },
+                { "root": "#below", "limit": 1, "stylesOnly": true },
+                { "root": "ytd-comments", "limit": 1, "stylesOnly": true }
+            ],
+            "variants": [
+                {
+                    "id": "narrow",
+                    "label": "Watch — column layout (narrow window)",
+                    "targets": [
+                        {
+                            "root": "ytd-watch-flexy",
+                            "limit": 1,
+                            "probes": [
+                                "#columns",
+                                "#primary",
+                                "#primary-inner",
+                                "#below",
+                                "ytd-comments",
+                                "#secondary",
+                                "#secondary-inner",
+                                "#panels",
+                                "ytd-watch-next-secondary-results-renderer",
+                                "ytd-live-chat-frame",
+                                "#player-container",
+                                "ytd-watch-metadata"
+                            ],
+                            "requiredProbes": ["#secondary"]
+                        },
+                        { "root": "#columns", "limit": 1, "stylesOnly": true },
+                        { "root": "#primary", "limit": 1, "stylesOnly": true },
+                        { "root": "#secondary", "limit": 1, "stylesOnly": true },
+                        { "root": "#secondary-inner", "limit": 1, "stylesOnly": true },
+                        { "root": "#player-container", "limit": 1, "stylesOnly": true },
+                        { "root": "#below", "limit": 1, "stylesOnly": true },
+                        { "root": "ytd-comments", "limit": 1, "stylesOnly": true }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "watch-flexy-playlist",
+            "label": "Watch — column layout with playlist",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "Playlist panel (ytd-playlist-panel-renderer) must be visible; adjust the URL to a public playlist if needed. Make the window wide so the two-column state ([is-two-columns_]) is active.",
+            "nav": { "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=UUuAXFkgsw1L7xaCfnd5JJOw" },
+            "waitFor": {
+                "selector": "ytd-playlist-panel-renderer",
+                "minCount": 1,
+                "timeoutMs": 20000
+            },
+            "settleMs": 1000,
+            "targets": [
+                {
+                    "root": "ytd-watch-flexy",
+                    "limit": 1,
+                    "probes": [
+                        "#columns",
+                        "#primary",
+                        "#primary-inner",
+                        "#below",
+                        "ytd-comments",
+                        "#secondary",
+                        "#secondary-inner",
+                        "#related",
+                        "ytd-watch-metadata",
+                        "ytd-playlist-panel-renderer",
+                        "#playlist"
+                    ],
+                    "requiredProbes": ["#secondary", "#playlist", "ytd-watch-metadata"]
+                },
+                { "root": "#columns", "limit": 1, "stylesOnly": true },
+                { "root": "#primary", "limit": 1, "stylesOnly": true },
+                { "root": "#primary-inner", "limit": 1, "stylesOnly": true },
+                { "root": "#below", "limit": 1, "stylesOnly": true },
+                { "root": "#secondary", "limit": 1, "stylesOnly": true },
+                { "root": "#secondary-inner", "limit": 1, "stylesOnly": true },
+                { "root": "ytd-watch-metadata", "limit": 1, "stylesOnly": true },
+                { "root": "ytd-playlist-panel-renderer", "limit": 1, "stylesOnly": true },
+                { "root": "ytd-comments", "limit": 1, "stylesOnly": true }
+            ]
+        },
+        {
+            "id": "member-only-lockup",
+            "label": "Member-Only Lockup (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "Live-DOM snippet of a member card; membership cannot be established automatically."
+        },
+        {
+            "id": "artist-mixes-shelf",
+            "label": "Artist Mixes Shelf (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "User-reported live-DOM snippet; shelf is not deterministic in the feed."
+        },
+        {
+            "id": "recommendation-survey",
+            "label": "Recommendation Survey (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "User-reported live-DOM snippet; survey appearance is not controllable."
+        },
+        {
+            "id": "premium-sidebar-promo",
+            "label": "Premium Suggestion Lockup (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "User-reported live-DOM snippet of the watch sidebar; premium card cannot be established deterministically."
+        },
+        {
+            "id": "tvfilm-offer-module",
+            "label": "TV/Film Offer Module (Watch-Sidebar)",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "Purchase/rental module only appears when a film/series offer is available (region/account) — capture manually.",
+            "nav": { "url": "https://www.youtube.com/watch?v=UOuZ0gUNd84" },
+            "requires": [
+                {
+                    "selector": "ytd-tvfilm-offer-module-renderer",
+                    "minCount": 1,
+                    "label": "Purchase/rental module visible"
+                }
+            ],
+            "waitFor": { "selector": "ytd-tvfilm-offer-module-renderer", "minCount": 1, "timeoutMs": 20000 },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "ytd-watch-next-secondary-results-renderer",
+                    "limit": 1,
+                    "probes": ["#offer-module", "ytd-tvfilm-offer-module-renderer", "yt-lockup-view-model"],
+                    "requiredProbes": ["#offer-module", "ytd-tvfilm-offer-module-renderer"]
+                }
+            ]
+        },
+        {
+            "id": "watch-suggested-by",
+            "label": "Watch — suggested-by row (partner origin)",
+            "origin": "captured",
+            "capture": "preset",
+            "manual": true,
+            "note": "Only appears for partner-provided content (e.g. Paramount) — capture manually.",
+            "nav": { "url": "https://www.youtube.com/watch?v=UOuZ0gUNd84" },
+            "requires": [
+                {
+                    "selector": "#always-shown ytd-metadata-row-renderer a[href^=\"/watch?v=\"]",
+                    "minCount": 1,
+                    "label": "Suggested-by row visible"
+                }
+            ],
+            "waitFor": { "selector": "#always-shown ytd-metadata-row-renderer", "minCount": 1, "timeoutMs": 20000 },
+            "settleMs": 800,
+            "targets": [
+                {
+                    "root": "ytd-watch-metadata",
+                    "limit": 1,
+                    "probes": [
+                        "ytd-metadata-row-container-renderer",
+                        "#always-shown",
+                        "#always-shown ytd-metadata-row-renderer",
+                        "#always-shown ytd-metadata-row-renderer a[href^=\"/watch?v=\"]"
+                    ],
+                    "requiredProbes": ["ytd-metadata-row-container-renderer", "#always-shown ytd-metadata-row-renderer"]
+                }
+            ]
+        },
+        {
+            "id": "playables-shelf",
+            "label": "Playables Shelf (Bestand)",
+            "origin": "captured",
+            "capture": "none",
+            "note": "Provenance not documented — marked as an assumption in the PR (captured vs. synthetic)."
+        },
+        {
+            "id": "lockup-meta-split",
+            "label": "Lockup Meta Split (synthetic)",
+            "origin": "synthetic",
+            "capture": "none",
+            "note": "Hand-built from reported live DOM (case 1/2/3); not recapturable."
+        },
+        {
+            "id": "lockup-title-clamp-menu",
+            "label": "Lockup Title Clamp + Menu (synthetic)",
+            "origin": "synthetic",
+            "capture": "none",
+            "note": "Synthetic incl. simulated YouTube grid CSS; not recapturable."
+        },
+        {
+            "id": "grid-thumbnail-row",
+            "label": "Grid Row Thumbnail Ratio (synthetic)",
+            "origin": "synthetic",
+            "capture": "none",
+            "note": "Models the YouTube grid + lockup box model incl. an intentionally short cell; pins the 16:9 contract of the thumbnail box (E2E grid-thumbnail-ratio)."
+        }
+    ]
+}

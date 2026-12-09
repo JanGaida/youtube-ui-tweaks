@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: Category definitions — 9 top-level navigation categories
+// MARK: Category definitions — 10 navigable categories (+ About surface)
 // ─────────────────────────────────────────────────────────────────────────────
 // * Replaces the old TABS definition in App.svelte. Each category maps to a set of
 //   flat sections (rendered via Section.svelte) and an i18n label key + icon key.
-// * Section ids become the `data-section` anchors for the CategorySidebar section list
-//   and the scroll-spy.
+// * Section ids become the `data-section` anchors for the chip bar and scroll-spy.
+// * The old "about" category is now the info surface (status bar), keeping the icon.
 
 /** i18n key prefix for category labels (e.g. "cat.video-item"). */
 export type CategoryId =
@@ -13,8 +13,10 @@ export type CategoryId =
     | "guide-sidebar"
     | "feed-chips"
     | "startpage"
+    | "history"
     | "ads-promotions"
     | "watch-page"
+    | "custom"
     | "system"
     | "about";
 
@@ -22,9 +24,9 @@ export type CategoryId =
 export interface SectionDef {
     /** Section id — used as `data-section` anchor + scroll-spy target. */
     id: string;
-    /** i18n label key (e.g. "sec.styling"). */
+    /** i18n label key (e.g. "sec.thumbnail"). */
     labelKey: string;
-    /** i18n description key (e.g. "sec.styling.desc") — optional, rendered under the title. */
+    /** i18n description key (e.g. "sec.thumbnail.desc") — optional, rendered under the title. */
     descKey?: string;
 }
 
@@ -40,22 +42,18 @@ export interface CategoryDef {
     sections: SectionDef[];
 }
 
-/** All 9 categories in display order. */
+/** All navigable categories in display order. */
 export const CATEGORIES: CategoryDef[] = [
     {
         id: "video-item",
         labelKey: "cat.video-item",
         icon: "video-item",
         sections: [
-            { id: "styling", labelKey: "sec.styling", descKey: "sec.styling.desc" },
-            { id: "views", labelKey: "sec.views", descKey: "sec.views.desc" },
-            { id: "date", labelKey: "sec.date", descKey: "sec.date.desc" },
-            { id: "avatar", labelKey: "sec.avatar", descKey: "sec.avatar.desc" },
-            { id: "menu-icon", labelKey: "sec.menu-icon", descKey: "sec.menu-icon.desc" },
-            { id: "auto-sync-badge", labelKey: "sec.auto-sync-badge", descKey: "sec.auto-sync-badge.desc" },
-            { id: "hide-elements", labelKey: "sec.hide-elements", descKey: "sec.hide-elements.desc" },
-            { id: "dim-watched", labelKey: "sec.dim-watched", descKey: "sec.dim-watched.desc" },
-            { id: "preview-delay", labelKey: "sec.preview-delay", descKey: "sec.preview-delay.desc" },
+            { id: "thumbnail", labelKey: "sec.thumbnail", descKey: "sec.thumbnail.desc" },
+            { id: "badges", labelKey: "sec.badges", descKey: "sec.badges.desc" },
+            { id: "typography", labelKey: "sec.typography", descKey: "sec.typography.desc" },
+            { id: "meta-row", labelKey: "sec.meta-row", descKey: "sec.meta-row.desc" },
+            { id: "views-date", labelKey: "sec.views-date", descKey: "sec.views-date.desc" },
         ],
     },
     {
@@ -71,45 +69,18 @@ export const CATEGORIES: CategoryDef[] = [
         ],
     },
     {
-        id: "guide-sidebar",
-        labelKey: "cat.guide-sidebar",
-        icon: "guide-sidebar",
-        sections: [
-            { id: "guide-verhalten", labelKey: "sec.guide-verhalten", descKey: "sec.guide-verhalten.desc" },
-            { id: "guide-ausgeklappt", labelKey: "sec.guide-ausgeklappt", descKey: "sec.guide-ausgeklappt.desc" },
-            { id: "guide-eingeklappt", labelKey: "sec.guide-eingeklappt", descKey: "sec.guide-eingeklappt.desc" },
-            { id: "guide-group-order", labelKey: "sec.guide-group-order", descKey: "sec.guide-group-order.desc" },
-            { id: "guide-group-main", labelKey: "sec.guide-group-main", descKey: "sec.guide-group-main.desc" },
-            {
-                id: "guide-group-subscriptions",
-                labelKey: "sec.guide-group-subscriptions",
-                descKey: "sec.guide-group-subscriptions.desc",
-            },
-            {
-                id: "guide-group-myYouTube",
-                labelKey: "sec.guide-group-myYouTube",
-                descKey: "sec.guide-group-myYouTube.desc",
-            },
-            {
-                id: "guide-group-moreFromYT",
-                labelKey: "sec.guide-group-moreFromYT",
-                descKey: "sec.guide-group-moreFromYT.desc",
-            },
-            {
-                id: "guide-group-discover",
-                labelKey: "sec.guide-group-discover",
-                descKey: "sec.guide-group-discover.desc",
-            },
-            { id: "guide-group-system", labelKey: "sec.guide-group-system", descKey: "sec.guide-group-system.desc" },
-            { id: "guide-showmore", labelKey: "sec.guide-showmore", descKey: "sec.guide-showmore.desc" },
-        ],
-    },
-    {
         id: "feed-chips",
         labelKey: "cat.feed-chips",
         icon: "feed-chips",
         sections: [
-            { id: "chips-verhalten", labelKey: "sec.chips-verhalten", descKey: "sec.chips-verhalten.desc" },
+            { id: "chips-mode", labelKey: "sec.chips-mode", descKey: "sec.chips-mode.desc" },
+            {
+                id: "chips-home-scroll",
+                labelKey: "sec.chips-home-scroll",
+                descKey: "sec.chips-home-scroll.desc",
+            },
+            { id: "chips-uniform", labelKey: "sec.chips-uniform", descKey: "sec.chips-uniform.desc" },
+            { id: "chips-home", labelKey: "sec.chips-home", descKey: "sec.chips-home.desc" },
             { id: "chips-watch", labelKey: "sec.chips-watch", descKey: "sec.chips-watch.desc" },
         ],
     },
@@ -133,6 +104,7 @@ export const CATEGORIES: CategoryDef[] = [
             { id: "promo-hide", labelKey: "sec.promo-hide", descKey: "sec.promo-hide.desc" },
             { id: "shelves", labelKey: "sec.shelves", descKey: "sec.shelves.desc" },
             { id: "survey", labelKey: "sec.survey", descKey: "sec.survey.desc" },
+            { id: "membership", labelKey: "sec.membership", descKey: "sec.membership.desc" },
         ],
     },
     {
@@ -143,14 +115,7 @@ export const CATEGORIES: CategoryDef[] = [
             { id: "tweaks", labelKey: "sec.tweaks", descKey: "sec.tweaks.desc" },
             { id: "panel", labelKey: "sec.panel", descKey: "sec.panel.desc" },
             { id: "logging", labelKey: "sec.logging", descKey: "sec.logging.desc" },
-            { id: "status", labelKey: "sec.status", descKey: "sec.status.desc" },
         ],
-    },
-    {
-        id: "about",
-        labelKey: "cat.about",
-        icon: "about",
-        sections: [{ id: "about", labelKey: "sec.about" }],
     },
 ];
 

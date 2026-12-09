@@ -1,12 +1,20 @@
 import type { Feature } from "../feature.types";
 import type { PageCtx } from "../page";
-import type { WatchPageSettings, WatchDescriptionLines } from "../settings";
+import {
+    WATCH_ACTIONS_GAP_DEFAULT,
+    WATCH_ACTIONS_GAP_MAX,
+    WATCH_ACTIONS_GAP_MIN,
+    type WatchPageSettings,
+    type WatchDescriptionLines,
+} from "../settings";
+import { createSvgIcon } from "../icons-dom";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: watch-page feature — ytd-watch-metadata layout tweaks (watch page only)
 // ─────────────────────────────────────────────────────────────────────────────
-// * CSS: hide member-button, like/dislike block, download button, Super Thanks button,
-//   description line-count override (all pure CSS, re-render-safe !important).
+// * CSS: action-bar alignment, hide member-button, like/dislike block, download button,
+//   Super Thanks button, description line-count override (all pure CSS, re-render-safe
+//   !important).
 // * JS DOM-pass: hide Share/Save buttons via locale-aware aria-label match
 //   (no stable non-localized class — language-dependent, analog LOCALE_PATTERNS),
 //   and install a single capture click-listener on `document` that toggles the
@@ -14,11 +22,50 @@ import type { WatchPageSettings, WatchDescriptionLines } from "../settings";
 //   survives Polymer re-renders of `#description` (a per-element marker listener was
 //   lost on re-render). The observer re-applies the Share/Save marker pass (analog
 //   masthead-buttons); the click-fold listener is idempotent (live-ref guard).
+// * Chat replay: replace the teaser carousel with an icon action button after
+//   like/dislike; the click calls YouTube's own `ytd-live-chat-frame#chat.onShowHideChat()`
+//   (the native show/hide toggle) — no own show/hide state.
 
 const HIDDEN_ATTR = "data-yt-tweaks-watch-hidden";
+/** Marks the injected chat-replay action button (re-render-safe, one per action bar). */
+const CHAT_REPLAY_BUTTON_ATTR = "data-yt-tweaks-chat-replay-button";
+/** Marks the teaser carousel that hosts the chat-replay teaser (CSS hides it). */
+const CHAT_REPLAY_TEASER_ATTR = "data-yt-tweaks-chat-teaser";
+/** Chat-bubble icon path prefix — identifies the replay teaser without locale text. */
+const CHAT_ICON_PATH_PREFIX = "M16 2H4a3 3 0 00-3 3v8";
+/** Native action-bar icon-button classes (same shape as YouTube's Share button). */
+const CHAT_BUTTON_CLASS =
+    "ytSpecButtonShapeNextHost ytSpecButtonShapeNextText ytSpecButtonShapeNextOverlay " +
+    "ytSpecButtonShapeNextSizeS ytSpecButtonShapeNextIconButton ytSpecButtonShapeNextOverrideSmallSizeIcon " +
+    "ytSpecButtonShapeNextEnableBackdropFilterExperiment ytSpecButtonShapeNextMainstageIconSize " +
+    "ytSpecButtonShapeNextMainstagePadding";
+/** YouTube's chat-bubble icon path (provided by the native teaser). */
+const CHAT_ICON_PATH =
+    CHAT_ICON_PATH_PREFIX +
+    "a3 3 0 003 3h1v2.14a.8.8 0 001.188.7L11.3 16H16a3 3 0 003-3V5a3 3 0 00-3-3ZM4 4h12a1 1 0 011 1v8a1 1 0 01-1 1h-5.218l-.452.252L7 16.1V14H4a1 1 0 01-1-1V5a1 1 0 011-1Zm17 2.174A3 3 0 0123 9v8a3 3 0 01-2.846 2.996L20 20v2.14a.8.8 0 01-1.189.7L13.701 20H8.216l3.6-2h2.402l.453.252L18 20.101V18.05l1.95-.05.113-.003A1 1 0 0021 17V6.174Z";
+
+/** Native chat toggle labels (content locale; fallback: en). */
+const CHAT_REPLAY_LABELS: Record<string, { show: string; hide: string }> = {
+    de: { show: "Chatwiedergabe anzeigen", hide: "Chatwiedergabe ausblenden" },
+    en: { show: "Show chat replay", hide: "Hide chat replay" },
+};
+
+/** Subset of the `ytd-live-chat-frame` API the feature reads/calls. */
+interface LiveChatFrameElement extends HTMLElement {
+    collapsed?: boolean;
+    data?: {
+        liveChatRenderer?: { isReplay?: boolean };
+        conversationBarRenderer?: { availabilityMessage?: unknown };
+    };
+    onShowHideChat?: () => void;
+}
+
+let chatFrameRef: LiveChatFrameElement | null = null;
+let chatFrameListener: (() => void) | null = null;
+let chatReplayLocale = "en";
 
 // * Locale-aware aria-label sets for Share / Save buttons (no stable non-localized
-//   class exists). Fallback: "de" (content-fallback analog core/locale.ts).
+//   class exists). Fallback: "en" (same policy as the GUI locale fallback).
 //   ! When YouTube changes these labels or adds a new GUI language, extend here.
 const ACTION_LABELS: Record<string, { share: string[]; save: string[] }> = {
     de: {
@@ -42,7 +89,8 @@ const DESC_LINES_HEIGHT: Record<WatchDescriptionLines, string> = {
 /**
  * Builds the watch-page CSS rules from the settings slice (pure CSS, re-render-safe).
  *
- * - hideMemberButton → `#sponsor-button` display:none.
+ * - actionsAlign "left" → `#top-row` flex-start + `actionsGap` column-gap, owner grow and
+ *   right margin cleared, actions fixed; "right" emits no rule (YouTube-native).
  * - hideLikeDislike → `segmented-like-dislike-button-view-model` display:none.
  * - downloadButton "verstecken" → `ytd-download-button-renderer` display:none
  *   (language-independent custom element).
@@ -62,8 +110,21 @@ function watchPageCss(slice: unknown): string[] {
     const s = slice as WatchPageSettings;
     if (!s.enabled) return [];
     const rules: string[] = [];
-    if (s.hideMemberButton) {
-        rules.push(`ytd-watch-metadata #owner #sponsor-button { display: none !important; }`);
+    // * Action-bar alignment: "right" is YouTube-native (no rule). "left" packs the owner
+    //   block and the actions at the start of #top-row; flex:0 1 auto stops the owner from
+    //   growing, the margin resets neutralize a native auto-margin/space-between push, and
+    //   actionsGap controls the remaining distance (0 = both groups touch).
+    if (s.actionsAlign === "left") {
+        const gap = Math.round(
+            Number.isFinite(s.actionsGap)
+                ? Math.min(WATCH_ACTIONS_GAP_MAX, Math.max(WATCH_ACTIONS_GAP_MIN, s.actionsGap))
+                : WATCH_ACTIONS_GAP_DEFAULT,
+        );
+        rules.push(
+            `ytd-watch-metadata #top-row { justify-content: flex-start !important; column-gap: ${gap}px !important; }`,
+            `ytd-watch-metadata #top-row #owner { flex: 0 1 auto !important; margin-right: 0 !important; }`,
+            `ytd-watch-metadata #top-row #actions { flex: 0 0 auto !important; margin-left: 0 !important; }`,
+        );
     }
     if (s.hideLikeDislike) {
         rules.push(
@@ -108,9 +169,14 @@ function watchPageCss(slice: unknown): string[] {
         const h = DESC_LINES_HEIGHT[s.descriptionLines];
         if (h) {
             rules.push(
-                `ytd-watch-metadata #description ytd-text-inline-expander #snippet { max-height: ${h} !important; }`,
+                `ytd-watch-metadata[description-collapsed] #description ytd-text-inline-expander #snippet { max-height: ${h} !important; }`,
             );
         }
+    }
+    // * Chat replay: the JS pass marks the teaser carousel only after the action button is in
+    //   place (never hide the panel without a working replacement).
+    if (s.chatReplayButton) {
+        rules.push(`ytd-watch-metadata #teaser-carousel[${CHAT_REPLAY_TEASER_ATTR}] { display: none !important; }`);
     }
     return rules;
 }
@@ -129,13 +195,13 @@ function watchPageCss(slice: unknown): string[] {
 let descFoldListener: ((e: Event) => void) | null = null;
 
 /**
- * Resolves the action-label set for a locale (fallback: "de").
+ * Resolves the action-label set for a locale (fallback: "en").
  *
  * @param locale - The content locale (e.g. "de", "en").
  * @returns The share/save label arrays.
  */
 function resolveLabels(locale: string): { share: string[]; save: string[] } {
-    return ACTION_LABELS[locale] ?? ACTION_LABELS.de;
+    return ACTION_LABELS[locale] ?? ACTION_LABELS.en;
 }
 
 /**
@@ -261,14 +327,315 @@ function installDescriptionClickFold(ctx: PageCtx): void {
     document.addEventListener("click", handler, true);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: DOM-pass — chat replay teaser → native action-bar toggle
+// ─────────────────────────────────────────────────────────────────────────────
+// * The teaser carousel (`#teaser-carousel`) is replaced by an icon button directly after
+//   like/dislike. The button never implements show/hide itself: it calls the native
+//   `ytd-live-chat-frame#chat.onShowHideChat()` (the same method behind YouTube's own
+//   show/hide control) and only reflects YouTube's `collapsed` state for its aria-label.
+
 /**
- * Runs the watch-page DOM pass: Share/Save hide + description click-fold install.
+ * Resolves the native-toggle labels for a locale (fallback: "en").
+ *
+ * @param locale - The content locale (e.g. "de", "en").
+ * @returns The show/hide labels.
+ */
+function resolveChatLabels(locale: string): { show: string; hide: string } {
+    return CHAT_REPLAY_LABELS[locale] ?? CHAT_REPLAY_LABELS.en;
+}
+
+/**
+ * Resolves the active `ytd-watch-metadata`.
+ *
+ * * YouTube keeps an old watch page in the DOM after SPA navigation; a global query can bind
+ *   the button/collapse listener to a cached, hidden tree while the visible page stays native.
+ */
+function findActiveWatchMetadata(): HTMLElement | null {
+    const metas = Array.from(document.querySelectorAll<HTMLElement>("ytd-watch-metadata"));
+    if (metas.length <= 1) return metas[0] ?? null;
+    const visible = metas.find(
+        (el) => el.getClientRects().length > 0 && !el.closest("[hidden]") && !el.hasAttribute("hidden"),
+    );
+    const notHidden = metas.find((el) => !el.closest("[hidden]") && !el.hasAttribute("hidden"));
+    return visible ?? notHidden ?? metas[metas.length - 1];
+}
+
+/** Returns the chat frame that owns the native toggle (active watch page only). */
+function findChatFrame(): LiveChatFrameElement | null {
+    const metadata = findActiveWatchMetadata();
+    const root: ParentNode = metadata?.closest("ytd-watch-flexy, ytd-watch-grid") ?? document;
+    return root.querySelector<LiveChatFrameElement>("ytd-live-chat-frame#chat");
+}
+
+/**
+ * Finds the teaser carousel that hosts the chat-replay entry.
+ *
+ * * Identified by YouTube's chat-bubble path prefix (language-independent) rather than the
+ *   localized title/aria-label.
+ * * Returns the whole `#teaser-carousel`: the setting replaces the complete teaser panel.
+ */
+function findChatReplayTeaser(): HTMLElement | null {
+    const carousel = findActiveWatchMetadata()?.querySelector<HTMLElement>("#teaser-carousel");
+    if (!carousel) return null;
+    return carousel.querySelector(`path[d^="${CHAT_ICON_PATH_PREFIX}"]`) ? carousel : null;
+}
+
+/**
+ * True when the frame is a chat replay (not a live chat) with a usable toggle.
+ *
+ * * `liveChatRenderer.isReplay` is YouTube's own replay signal (`isChatReplay()` in the frame).
+ * * The teaser is the native "replay exists" cue and covers the short window where the frame's
+ *   `data` is not stamped yet; an availability message wins over both (replay disabled).
+ */
+function isChatReplayAvailable(frame: LiveChatFrameElement | null, teaser: HTMLElement | null): boolean {
+    const data = frame?.data;
+    if (data?.conversationBarRenderer?.availabilityMessage) return false;
+    return data?.liveChatRenderer?.isReplay === true || teaser !== null;
+}
+
+/** Reads the frame's computed collapse state (property first, reflected attribute fallback). */
+function readCollapsed(frame: LiveChatFrameElement): boolean {
+    return typeof frame.collapsed === "boolean" ? frame.collapsed : frame.hasAttribute("collapsed");
+}
+
+/**
+ * Mirrors the native chat state onto the injected button.
+ *
+ * @param button - The injected action button.
+ * @param locale - The content locale for the aria-label/title.
+ */
+function syncChatReplayButton(button: HTMLButtonElement, locale: string): void {
+    const frame = findChatFrame();
+    const collapsed = frame ? readCollapsed(frame) : true;
+    const labels = resolveChatLabels(locale);
+    const label = collapsed ? labels.show : labels.hide;
+    button.setAttribute("aria-label", label);
+    button.setAttribute("title", label);
+    button.setAttribute("aria-pressed", String(!collapsed));
+}
+
+/** Re-syncs the button after YouTube's native control or our click changed the state. */
+function onChatCollapsedChanged(): void {
+    const button = document.querySelector<HTMLButtonElement>(`button[${CHAT_REPLAY_BUTTON_ATTR}]`);
+    if (button) syncChatReplayButton(button, chatReplayLocale);
+}
+
+/** Detaches the collapse-state listener from a previous chat frame. */
+function detachChatFrameListener(): void {
+    if (chatFrameRef && chatFrameListener) {
+        chatFrameRef.removeEventListener("yt-chat-collapsed-changed", chatFrameListener);
+    }
+    chatFrameRef = null;
+    chatFrameListener = null;
+}
+
+/**
+ * Keeps one collapse-state listener on the current chat frame.
+ *
+ * @param frame - The current `ytd-live-chat-frame`.
+ */
+function ensureChatFrameListener(frame: LiveChatFrameElement): void {
+    if (chatFrameRef === frame && chatFrameListener) return;
+    detachChatFrameListener();
+    chatFrameRef = frame;
+    chatFrameListener = onChatCollapsedChanged;
+    frame.addEventListener("yt-chat-collapsed-changed", chatFrameListener);
+}
+
+/**
+ * Toggles the chat through YouTube's own method.
+ *
+ * * Primary: `onShowHideChat()` — the exact handler behind the native show/hide control.
+ * * Fallback: click the native `#show-hide-button` renderer (e.g. before the element finished
+ *   upgrading).
+ */
+function onChatReplayButtonClick(): void {
+    const frame = findChatFrame();
+    const nativeButton = frame?.querySelector<HTMLElement>("#show-hide-button button");
+    if (frame && typeof frame.onShowHideChat === "function") {
+        frame.onShowHideChat();
+    } else if (nativeButton) {
+        nativeButton.click();
+    } else {
+        // * Lazy frame: let YouTube's own teaser command open the chat; the observer pass
+        //   re-binds the button to the frame once it is stamped.
+        findChatReplayTeaser()?.querySelector<HTMLElement>("yt-carousel-item-view-model")?.click();
+    }
+    // * Polymer's computed `collapsed` settles after the method call; sync out of the click.
+    setTimeout(() => {
+        const button = document.querySelector<HTMLButtonElement>(`button[${CHAT_REPLAY_BUTTON_ATTR}]`);
+        if (button) syncChatReplayButton(button, chatReplayLocale);
+    }, 0);
+}
+
+/**
+ * Builds the elevated icon wrapper of the chat-replay button.
+ *
+ * * DOM-built (Trusted-Types-safe) replacement for the former markup string: identical
+ *   classes, inline styles and SVG attributes, node by node.
+ *
+ * @returns The `div.ytSpecButtonShapeNextIcon` wrapper (first button child).
+ */
+function createChatButtonContent(): HTMLElement {
+    const content = document.createElement("div");
+    content.setAttribute("aria-hidden", "true");
+    content.className = "ytSpecButtonShapeNextIcon ytSpecButtonShapeNextElevatedContent";
+
+    const wrapper = document.createElement("span");
+    wrapper.className = "ytIconWrapperHost";
+    wrapper.style.setProperty("width", "24px");
+    wrapper.style.setProperty("height", "24px");
+
+    const shape = document.createElement("span");
+    shape.className = "yt-icon-shape ytSpecIconShapeHost";
+
+    const fill = document.createElement("div");
+    fill.style.setProperty("width", "100%");
+    fill.style.setProperty("height", "100%");
+    fill.style.setProperty("display", "block");
+    fill.style.setProperty("fill", "currentcolor");
+
+    const svg = createSvgIcon(CHAT_ICON_PATH, { size: 24 });
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    svg.style.setProperty("pointer-events", "none");
+    svg.style.setProperty("display", "inherit");
+    svg.style.setProperty("width", "100%");
+    svg.style.setProperty("height", "100%");
+
+    fill.appendChild(svg);
+    shape.appendChild(fill);
+    wrapper.appendChild(shape);
+    content.appendChild(wrapper);
+    return content;
+}
+
+/**
+ * Builds the native ripple element that follows the icon wrapper.
+ *
+ * @returns The `yt-touch-feedback-shape` element with its stroke + fill children.
+ */
+function createChatTouchFeedback(): HTMLElement {
+    const feedback = document.createElement("yt-touch-feedback-shape");
+    feedback.setAttribute("aria-hidden", "true");
+    feedback.className = "ytSpecTouchFeedbackShapeHost ytSpecTouchFeedbackShapeOverlayTouchResponse";
+
+    const stroke = document.createElement("div");
+    stroke.className = "ytSpecTouchFeedbackShapeStroke";
+    const fill = document.createElement("div");
+    fill.className = "ytSpecTouchFeedbackShapeFill";
+
+    feedback.append(stroke, fill);
+    return feedback;
+}
+
+/**
+ * Creates the icon-only action button matching the native Share-button shape.
+ *
+ * @param locale - The content locale for the initial aria-label/title.
+ * @returns The injected button (not yet attached).
+ */
+function createChatReplayButton(locale: string): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = CHAT_BUTTON_CLASS;
+    button.setAttribute(CHAT_REPLAY_BUTTON_ATTR, "");
+    button.append(createChatButtonContent(), createChatTouchFeedback());
+    button.addEventListener("click", onChatReplayButtonClick);
+    syncChatReplayButton(button, locale);
+    return button;
+}
+
+/**
+ * Moves the teaser marker to the current chat-replay carousel.
+ *
+ * * Marker-only: the CSS rule keyed off `CHAT_REPLAY_TEASER_ATTR` hides the panel, so
+ *   Polymer re-renders never clobber an inline style (ADR 0001).
+ */
+function markChatReplayTeaser(): void {
+    const teaser = findChatReplayTeaser();
+    for (const el of document.querySelectorAll<HTMLElement>(`[${CHAT_REPLAY_TEASER_ATTR}]`)) {
+        if (el !== teaser) el.removeAttribute(CHAT_REPLAY_TEASER_ATTR);
+    }
+    if (teaser) teaser.setAttribute(CHAT_REPLAY_TEASER_ATTR, "");
+}
+
+/** Removes the injected button, the teaser marker, and the collapse-state listener. */
+function removeChatReplayButton(): void {
+    for (const button of document.querySelectorAll<HTMLButtonElement>(`button[${CHAT_REPLAY_BUTTON_ATTR}]`)) {
+        button.remove();
+    }
+    for (const teaser of document.querySelectorAll<HTMLElement>(`[${CHAT_REPLAY_TEASER_ATTR}]`)) {
+        teaser.removeAttribute(CHAT_REPLAY_TEASER_ATTR);
+    }
+    detachChatFrameListener();
+}
+
+/**
+ * Ensures the chat-replay action button exists exactly once, directly after like/dislike,
+ * and that the teaser panel is hidden only while that button is in place.
+ */
+function ensureChatReplayButton(): void {
+    const frame = findChatFrame();
+    const top = findActiveWatchMetadata()?.querySelector<HTMLElement>("#actions #top-level-buttons-computed");
+    const teaser = findChatReplayTeaser();
+    // * Never hide the teaser without a replacement (no action bar or replay
+    //   disabled/not a replay). A missing frame is tolerated: the click falls back to
+    //   YouTube's own teaser command until the frame is stamped.
+    if (!top || !isChatReplayAvailable(frame, teaser)) {
+        removeChatReplayButton();
+        return;
+    }
+    if (frame) ensureChatFrameListener(frame);
+    else detachChatFrameListener();
+
+    let button = document.querySelector<HTMLButtonElement>(`button[${CHAT_REPLAY_BUTTON_ATTR}]`);
+    if (!button) button = createChatReplayButton(chatReplayLocale);
+
+    // * Keep the button directly behind the segmented like/dislike block (fallback: first slot).
+    const anchor = top.querySelector("segmented-like-dislike-button-view-model");
+    if (button.parentElement !== top) {
+        if (anchor) anchor.after(button);
+        else top.prepend(button);
+    } else if (anchor && anchor.nextElementSibling !== button) {
+        anchor.after(button);
+    }
+
+    // * One button only, even when YouTube kept an old action bar in the DOM.
+    for (const other of document.querySelectorAll<HTMLButtonElement>(`button[${CHAT_REPLAY_BUTTON_ATTR}]`)) {
+        if (other !== button) other.remove();
+    }
+    markChatReplayTeaser();
+    syncChatReplayButton(button, chatReplayLocale);
+}
+
+/**
+ * Runs the watch-page DOM pass: Share/Save hide + description click-fold install + chat-replay
+ * button injection.
  *
  * @param ctx - The page context.
  */
 function watchPageRun(ctx: PageCtx): void {
+    const s = ctx.settings.watchPage;
+    chatReplayLocale = ctx.locale;
+    // * Reconciling off paths: every disabled toggle actively removes what its run path installs.
+    if (s.enabled && s.chatReplayButton) {
+        ensureChatReplayButton();
+    } else {
+        removeChatReplayButton();
+    }
     hideActionButtons(ctx);
-    installDescriptionClickFold(ctx);
+    if (s.enabled && s.descriptionClickFold) installDescriptionClickFold(ctx);
+    else removeDescriptionClickFold();
+}
+
+/**
+ * Detaches the document-delegated description click-fold listener (idempotent).
+ */
+function removeDescriptionClickFold(): void {
+    if (!descFoldListener) return;
+    document.removeEventListener("click", descFoldListener, true);
+    descFoldListener = null;
 }
 
 /**
@@ -280,17 +647,17 @@ export function restoreWatchPage(): void {
     for (const el of document.querySelectorAll(`[${HIDDEN_ATTR}]`)) {
         el.removeAttribute(HIDDEN_ATTR);
     }
+    // * Remove the chat-replay replacement (button + teaser marker + collapse listener).
+    removeChatReplayButton();
     // * Detach the description click-fold listener (delegation on document).
-    if (descFoldListener) {
-        document.removeEventListener("click", descFoldListener, true);
-        descFoldListener = null;
-    }
+    removeDescriptionClickFold();
 }
 
 /**
  * Watch-page feature: member/like-dislike/download/thanks hide (CSS) + share/save hide
  * (locale-aware JS DOM pass) + description click-fold (JS DOM pass) + description
- * line-count (CSS). Watch-page only (`ytd-watch-metadata` exists on /watch).
+ * line-count (CSS) + chat-replay teaser → native action-bar toggle (JS DOM pass + CSS
+ * marker). Watch-page only (`ytd-watch-metadata` exists on /watch).
  *
  * * DOM-Fixture: none captured yet — selectors verified against user-provided
  *   ytd-watch-metadata HTML (2026-08-26; description DOM re-verified 2026-08-27 for the
@@ -334,7 +701,8 @@ export const watchPageFeature: Feature = {
     },
     liveApplyKeys: [
         "watchPage.enabled",
-        "watchPage.hideMemberButton",
+        "watchPage.actionsAlign",
+        "watchPage.actionsGap",
         "watchPage.hideLikeDislike",
         "watchPage.shareButton",
         "watchPage.saveButton",
@@ -342,5 +710,6 @@ export const watchPageFeature: Feature = {
         "watchPage.thanksButton",
         "watchPage.descriptionClickFold",
         "watchPage.descriptionLines",
+        "watchPage.chatReplayButton",
     ],
 };

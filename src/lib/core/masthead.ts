@@ -1,4 +1,4 @@
-import type { Settings } from "./settings";
+import { DEFAULT_SETTINGS, type Settings } from "./settings";
 import type { IconDef } from "./mastheadIcons";
 import {
     HISTORY_ICON,
@@ -9,6 +9,7 @@ import {
     MY_VIDEOS_ICON,
     DOWNLOADS_ICON,
     SETTINGS_ICON,
+    HOME_ICON,
 } from "./mastheadIcons";
 import { openSettings } from "../app/panel";
 import log, { SCOPES } from "./log";
@@ -22,7 +23,8 @@ import log, { SCOPES } from "./log";
 //   No insertion into existing elements → no Create-button conflict,
 //   no Polymer re-render problem, no idempotency loops.
 // * JS must handle: notification "when empty" (badge detection) + custom buttons
-//   (7 buttons, each "none"|"left"|"right") into the separate bars.
+//   (each "none"|"left"|"right") into the separate bars, plus the replacement home button
+//   for logoMode "custom-home".
 //   SPA-nav via guide-link click.
 // * Mutations are marked via data-yt-tweaks-masthead (restore can revert them).
 
@@ -31,6 +33,7 @@ const NOTIF_EMPTY_ATTR = "data-yt-tweaks-notif-empty";
 const NOTIFICATION_SELECTOR = "ytd-notification-topbar-button-renderer";
 const LEFT_BAR_ID = "yt-tweaks-leftbar";
 const RIGHT_BAR_ID = "yt-tweaks-rightbar";
+const HOME_BAR_ID = "yt-tweaks-homebar";
 
 // * Notification-detection: YouTube prepends "(N) " to document.title when N>0 unread
 //   notifications exist (e.g. "(1) YouTube"). This regex matches that prefix — far more
@@ -88,6 +91,15 @@ const BUTTONS: Record<string, ButtonDef> = {
     downloads: { href: "/feed/downloads", icon: DOWNLOADS_ICON, labels: { de: "Downloads", en: "Downloads" } },
     // * Settings button: opens the settings panel (openSettings from app/panel), no SPA-nav.
     settings: { href: "", icon: SETTINGS_ICON, labels: { de: "Einstellungen", en: "Settings" }, isSettings: true },
+};
+
+// * Replacement home button for logoMode "custom-home". Deliberately NOT part of BUTTONS /
+//   buttonOrder: it always sits at the native logo position (own bar) and is owned by the
+//   "Kopfbereich links" segment (leftEnabled), so leftBarAlign cannot move it away.
+const HOME_BUTTON: ButtonDef = {
+    href: "/",
+    icon: HOME_ICON,
+    labels: { de: "Startseite", en: "Home" },
 };
 
 /** Resolves a button's label for the content locale (English fallback). */
@@ -325,56 +337,147 @@ function applyAlign(bar: HTMLElement, side: "left" | "right", marginValue: strin
 
 let lastButtonsHash = "";
 
+/**
+ * Creates (or returns) the home-button bar that replaces the native logo.
+ *
+ * * Own bar instead of the left custom-button bar: `leftBarAlign` positions the custom
+ *   buttons (center/search), but the replacement home button must always stay at the native
+ *   logo position. Inserted before the left bar so DOM order is start → home → left-bar → center.
+ */
+function getOrCreateHomeBar(): HTMLElement | null {
+    let bar = document.getElementById(HOME_BAR_ID);
+    if (bar) return bar;
+    const container = document.querySelector<HTMLElement>("ytd-masthead #container");
+    if (!container) return null;
+    bar = document.createElement("div");
+    bar.id = HOME_BAR_ID;
+    bar.style.cssText = "display:flex;align-items:center;flex-shrink:0;";
+    markMasthead(bar, "buttons");
+    const ref = document.getElementById(LEFT_BAR_ID) ?? document.querySelector<HTMLElement>("ytd-masthead #center");
+    if (ref) {
+        container.insertBefore(bar, ref);
+    } else {
+        container.appendChild(bar);
+    }
+    return bar;
+}
+
+/** Removes the injected custom-button/home bars (segment gates off). */
+function removeMastheadBars(): void {
+    document.getElementById(LEFT_BAR_ID)?.remove();
+    document.getElementById(RIGHT_BAR_ID)?.remove();
+    document.getElementById(HOME_BAR_ID)?.remove();
+    lastButtonsHash = "";
+}
+
+/** Formats a numeric masthead spacing (stored in rem) for inline CSS. */
+function rem(n: number): string {
+    return `${n}rem`;
+}
+
+/** Effective bar geometry: the styling segment off → shipped spacing/alignment defaults. */
+function effectiveBarStyle(m: Settings["styling"]["masthead"]): {
+    logoSpacing: string;
+    buttonSpacing: string;
+    rightSpacing: string;
+    leftBarAlign: string;
+    rightBarAlign: string;
+} {
+    if (m.stylingEnabled) {
+        return {
+            logoSpacing: rem(m.logoSpacing),
+            buttonSpacing: rem(m.buttonSpacing),
+            rightSpacing: rem(m.rightSpacing),
+            leftBarAlign: m.leftBarAlign,
+            rightBarAlign: m.rightBarAlign,
+        };
+    }
+    const d = DEFAULT_SETTINGS.styling.masthead;
+    return {
+        logoSpacing: rem(d.logoSpacing),
+        buttonSpacing: rem(d.buttonSpacing),
+        rightSpacing: rem(d.rightSpacing),
+        leftBarAlign: d.leftBarAlign,
+        rightBarAlign: d.rightBarAlign,
+    };
+}
+
 function injectMastheadButtons(settings: Settings, locale: string): void {
     const m = settings.styling.masthead;
+    // * The replacement home button belongs to the left segment (logo mode), NOT to the
+    //   custom-buttons segment. It must render even when buttonsEnabled is off.
+    const homeActive = m.leftEnabled && m.logoMode === "custom-home";
+    if (!m.buttonsEnabled && !homeActive) {
+        removeMastheadBars();
+        return;
+    }
+    const style = effectiveBarStyle(m);
     const order = resolveButtonOrder(m.buttonOrder);
-    // * Hash over button positions + order + spacings + locale → idempotency (prevents
-    //   re-inject loops/flicker). The locale is part of the hash so a content-language
-    //   switch re-renders the (aria-label/title) labels.
+    // * Hash over button positions + order + effective spacings + locale + logo/home state →
+    //   idempotency (prevents re-inject loops/flicker). The locale is part of the hash so a
+    //   content-language switch re-renders the (aria-label/title) labels.
     const mRec = m as unknown as Record<string, unknown>;
     const hash =
         order.map((k) => `${k}:${mRec[`${k}Button`]}`).join("|") +
-        `|${order.join(",")}|${m.logoSpacing}|${m.buttonSpacing}|${m.rightSpacing}|${m.leftBarAlign}|${m.rightBarAlign}|${locale}`;
-    // * Both bars must exist (they are never removed, only display:none when empty).
-    //   One missing → YT destroyed it during SPA-nav → force re-inject.
+        `|${order.join(",")}|${style.logoSpacing}|${style.buttonSpacing}|${style.rightSpacing}|${style.leftBarAlign}|${style.rightBarAlign}|${locale}` +
+        `|${m.leftEnabled ? 1 : 0}|${m.logoMode}|${homeActive ? 1 : 0}|${m.buttonsEnabled ? 1 : 0}`;
+    // * The bars must exist (they are never removed, only display:none when empty).
+    //   One missing → YT destroyed it during SPA-nav → force re-inject. A stale home bar
+    //   after switching away from "custom-home" also forces a rebuild.
     const leftExists = document.getElementById(LEFT_BAR_ID);
     const rightExists = document.getElementById(RIGHT_BAR_ID);
-    if (hash === lastButtonsHash && leftExists && rightExists) return;
+    const homeExists = document.getElementById(HOME_BAR_ID);
+    if (hash === lastButtonsHash && leftExists && rightExists && (homeActive ? homeExists : !homeExists)) return;
     lastButtonsHash = hash;
 
-    const leftBar = getOrCreateBar(LEFT_BAR_ID, "left", m.logoSpacing, m.leftBarAlign);
-    const rightBar = getOrCreateBar(RIGHT_BAR_ID, "right", m.rightSpacing, m.rightBarAlign);
+    const leftBar = getOrCreateBar(LEFT_BAR_ID, "left", style.logoSpacing, style.leftBarAlign);
+    const rightBar = getOrCreateBar(RIGHT_BAR_ID, "right", style.rightSpacing, style.rightBarAlign);
     if (!leftBar || !rightBar) return;
 
     leftBar.replaceChildren();
     rightBar.replaceChildren();
 
-    for (const key of order) {
-        const pos = mRec[`${key}Button`];
-        if (pos === "left") {
-            leftBar.appendChild(buildMastheadButton(BUTTONS[key], locale, m.buttonSpacing));
-        } else if (pos === "right") {
-            rightBar.appendChild(buildMastheadButton(BUTTONS[key], locale, m.buttonSpacing));
+    if (m.buttonsEnabled) {
+        for (const key of order) {
+            const pos = mRec[`${key}Button`];
+            if (pos === "left") {
+                leftBar.appendChild(buildMastheadButton(BUTTONS[key], locale, style.buttonSpacing));
+            } else if (pos === "right") {
+                rightBar.appendChild(buildMastheadButton(BUTTONS[key], locale, style.buttonSpacing));
+            }
         }
+    }
+
+    // * Replacement home button: own bar at the native logo position. With a visible left
+    //   button bar it hugs #start (the bar's logoSpacing provides the gap); without one,
+    //   margin-right:auto keeps it next to #start and pushes #center away.
+    const homeBar = homeActive ? getOrCreateHomeBar() : null;
+    if (homeBar) {
+        homeBar.replaceChildren();
+        homeBar.appendChild(buildMastheadButton(HOME_BUTTON, locale, "0rem"));
+        homeBar.style.marginRight = leftBar.children.length > 0 ? "0" : "auto";
+        homeBar.style.display = "flex";
+    } else {
+        document.getElementById(HOME_BAR_ID)?.remove();
     }
 
     // * Hide empty bars (display:none) but do NOT remove them — otherwise the next
     //   idempotency check misses them → re-inject loop.
     leftBar.style.display = leftBar.children.length > 0 ? "flex" : "none";
-    rightBar.style.display = rightBar.children.length > 0 ? "flex" : "none";
+    rightBar.style.display = m.buttonsEnabled && rightBar.children.length > 0 ? "flex" : "none";
 }
 
 /**
  * Applies masthead JS mutations per the current settings (hide-empty notification, custom
- * buttons). No-op when `styling.masthead.enabled` is false.
+ * buttons, replacement home button). Each part is gated by its segment flag
+ * (`rightEnabled` / `buttonsEnabled` / `leftEnabled` for the home replacement).
  *
  * @param settings - The current settings.
  * @param locale   - The content locale (drives the button aria-labels/tooltips).
  */
 export function hideMasthead(settings: Settings, locale: string): void {
     const m = settings.styling.masthead;
-    if (!m.enabled) return;
-    if (m.hideNotification === "empty") {
+    if (m.rightEnabled && m.hideNotification === "empty") {
         // * Initial evaluation for the current page, then register the SPA-nav re-evaluator.
         //   The bell state is NOT re-evaluated mid-page (every DOM mutation) — only on
         //   navigation. This prevents hiding the bell while the notification popup is open
@@ -392,12 +495,16 @@ export function hideMasthead(settings: Settings, locale: string): void {
             notifEmptyActive = false;
             window.removeEventListener("yt-navigate-finish", onSpaNavReevalNotif);
             window.removeEventListener("popstate", onSpaNavReevalNotif);
+            // * Segment gate turned off (or mode changed) → re-show bells hidden by "empty".
+            document
+                .querySelectorAll<HTMLElement>(`[${NOTIF_EMPTY_ATTR}]`)
+                .forEach((el) => el.removeAttribute(NOTIF_EMPTY_ATTR));
         }
     }
     injectMastheadButtons(settings, locale);
 }
 
-/** Restores the masthead: unhides empty notifications and removes injected custom-button bars. */
+/** Restores the masthead: unhides empty notifications and removes injected button/home bars. */
 export function restoreMasthead(): void {
     if (notifEmptyActive) {
         notifEmptyActive = false;
@@ -405,6 +512,9 @@ export function restoreMasthead(): void {
         window.removeEventListener("popstate", onSpaNavReevalNotif);
     }
     lastNotifUrl = "";
+    // * Remove the segment-owned <style> too — otherwise the kill-switch leaves it behind.
+    notifEmptyStyleEl?.remove();
+    notifEmptyStyleEl = null;
     document.querySelectorAll<HTMLElement>(`[${MASTHEAD_ATTR}]`).forEach((el) => {
         const keys = el.getAttribute(MASTHEAD_ATTR) || "";
         if (keys.includes("notification-empty")) {

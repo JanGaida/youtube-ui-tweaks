@@ -1,8 +1,6 @@
 import { createServer } from "node:http";
-import { access, readFile, writeFile, unlink } from "node:fs/promises";
-import { join, relative, dirname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { tmpdir } from "node:os";
+import { access, readFile } from "node:fs/promises";
+import { relative, dirname, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import process from "node:process";
 
@@ -47,30 +45,17 @@ const urlPath = `/${relativePath}`;
 let served = false;
 let shuttingDown = false;
 
-async function openBrowser(url) {
+async function openBrowser() {
     // * Tampermonkey (Firefox) cancels the .user.js navigation and opens its
     // * install page in a NEW tab; if the original navigation is a history
     // * entry the cancelled tab stays behind as a blank page. Using location.replace
     // * on a throw-away shim makes the .user.js navigation replace that one-shot
     // * entry, so Firefox drops the cancelled tab and only the install tab remains.
-    let target = url;
-    if (url.endsWith(".user.js")) {
-        const shimPath = join(tmpdir(), `youtube-ui-tweaks-install-${process.pid}.html`);
-        const shimHtml = `<!doctype html><meta charset="utf-8"><title>YouTube UI Tweaks install</title><script>location.replace(${JSON.stringify(
-            url,
-        )});window.setTimeout(function(){try{window.close();}catch(e){}},150);</script>`;
-        try {
-            await writeFile(shimPath, shimHtml, "utf8");
-            target = pathToFileURL(shimPath).href;
-            const cleanup = setTimeout(() => {
-                void unlink(shimPath).catch(() => undefined);
-            }, 15000);
-            cleanup.unref();
-        } catch (error) {
-            process.stderr.write(`Could not write install shim: ${error?.message ?? error}\n`);
-            target = url;
-        }
-    }
+    // ! The shim is served over HTTP from this server, NOT from a file:// temp file:
+    //   Firefox refuses a file:// page that redirects to http://127.0.0.1
+    //   ("may not load or link to file:///"), which made the install fail silently in
+    //   hardened profiles (reported 2026-11-23 with the fixture-capture flow).
+    const target = `http://127.0.0.1:${chosenPort}/__yt-tweaks-install.html`;
 
     let command;
     let args;
@@ -95,13 +80,10 @@ async function openBrowser(url) {
 function scheduleShutdown(server, hardTimer) {
     if (shuttingDown) return;
     shuttingDown = true;
-    const gracefulTimer = setTimeout(() => {
+    setTimeout(() => {
         server.close(() => process.exit(0));
         setTimeout(() => process.exit(0), 2000).unref();
     }, GRACEFUL_DELAY_MS);
-    gracefulTimer.unref();
-    // Convert to ref so process stays alive through the grace period.
-    gracefulTimer.ref();
     void hardTimer;
 }
 
@@ -128,6 +110,19 @@ const server = createServer(async (req, res) => {
     } catch {
         res.statusCode = 400;
         res.end();
+        return;
+    }
+
+    // * One-shot shim (served over HTTP): redirects the throw-away tab to the
+    //   .user.js URL that Tampermonkey intercepts. See openBrowser() for why this
+    //   must not live on file://.
+    if (pathname === "/__yt-tweaks-install.html") {
+        const shimHtml = `<!doctype html><meta charset="utf-8"><title>YouTube UI Tweaks install</title><script>location.replace(${JSON.stringify(
+            urlPath,
+        )});window.setTimeout(function(){try{window.close();}catch(e){}},150);</script>`;
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(shimHtml);
         return;
     }
 
@@ -178,11 +173,8 @@ if (chosenPort === null) {
 }
 
 hardTimer = setTimeout(() => process.exit(0), HARD_TIMEOUT_MS);
-hardTimer.unref();
-// Keep the process alive until the hard timeout even if no request arrives.
-hardTimer.ref();
 
 const url = `http://127.0.0.1:${chosenPort}/${relativePath}`;
 process.stdout.write(`Tampermonkey install URL: ${url}\n`);
 
-await openBrowser(url);
+await openBrowser();

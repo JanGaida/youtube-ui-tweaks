@@ -1,6 +1,6 @@
 import { store } from "../stores/settings.svelte";
-import { currentSettings, startObserver, stopObserver, runAll } from "./observer";
-import { applyCSS, STYLE_ID } from "./css";
+import { currentSettings, startObserver, stopObserver, runAll, applyAllLive } from "./observer";
+import { STYLE_ID } from "./css";
 import { restoreAll } from "./registry";
 import log, { SCOPES } from "./log";
 
@@ -32,7 +32,7 @@ export function isTweaksEnabled(): boolean {
  * When `enabled`: re-applies the tweak CSS, restarts the observer, and runs all features.
  * When disabled: stops the observer, removes the tweak stylesheet (`#yt-tweaks-css`), and
  * restores all DOM mutations via `registry.restoreAll` (text-shorten, ads-hide, auto-sync-badge,
- * masthead, dim-watched, guide-styling/visibility/entries). The anonymize layer is NOT affected.
+ * masthead, dim-watched, guide). The anonymize layer is NOT affected.
  *
  * Idempotent: re-enabling when already enabled re-applies CSS + restarts (no-op observer start).
  *
@@ -41,12 +41,12 @@ export function isTweaksEnabled(): boolean {
 export function applyToggleState(enabled: boolean): void {
     if (enabled) {
         // * Re-enable: re-apply CSS, restart observer, run all features.
-        if (currentSettings) applyCSS(currentSettings);
+        if (currentSettings) applyAllLive(currentSettings);
         startObserver();
         runAll();
         log.info(SCOPES.SYSTEM, "tweaks enabled");
     } else {
-        // * Disable: stop observer, remove stylesheet, restore all DOM mutations.
+        // * Disable: stop observer, remove stylesheets, restore all DOM mutations.
         stopObserver();
         const style = document.getElementById(STYLE_ID);
         if (style) style.remove();
@@ -58,9 +58,9 @@ export function applyToggleState(enabled: boolean): void {
 /**
  * Sets the kill-switch state: mutates the store, persists immediately, and applies the effect.
  *
- * `store.save()` is called right away (not deferred to panel-close) so the toggle survives a
- * reload before the panel is closed — the TM-menu path never has a panel-open, so there is no
- * save-on-close fallback there.
+ * `store.save()` is called right away (not deferred to the autosave debounce) so the toggle
+ * survives a reload regardless of the panel — the TM-menu path never opens the panel. The write
+ * is still refused while the initial storage read failed (autosave read lock).
  *
  * @param enabled - The new kill-switch state.
  */

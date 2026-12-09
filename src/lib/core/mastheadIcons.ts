@@ -13,6 +13,7 @@ import likedVideosSvgRaw from "../../assets/masthead-icons/liked-videos.svg?raw"
 import myVideosSvgRaw from "../../assets/masthead-icons/my-videos.svg?raw";
 import downloadsSvgRaw from "../../assets/masthead-icons/downloads.svg?raw";
 import settingsSvgRaw from "../../assets/masthead-icons/settings.svg?raw";
+import homeSvgRaw from "../../assets/masthead-icons/home.svg?raw";
 
 /** Definition of a masthead icon: SVG path data + viewBox. */
 export interface IconDef {
@@ -37,6 +38,23 @@ function parseSvg(svg: string): IconDef {
     };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: Icon data URI — mask-compatible inline SVG for CSS pseudo-elements
+// ─────────────────────────────────────────────────────────────────────────────
+// * Shared by the masthead buttons (DOM SVG) and CSS-only page chrome (e.g. the
+//   history heading icon), so every surface renders the exact same glyph.
+
+/**
+ * Builds a mask-compatible SVG data-URI for an icon definition.
+ *
+ * @param icon - Parsed icon path + viewBox.
+ * @returns A CSS `url("data:image/svg+xml,...")` value.
+ */
+export function iconDataUri(icon: IconDef): string {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${icon.viewBox}"><path d="${icon.path}"/></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
 /** History icon for the masthead custom-button bar. */
 export const HISTORY_ICON = parseSvg(historySvgRaw);
 /** Subscriptions icon for the masthead custom-button bar. */
@@ -53,3 +71,5 @@ export const MY_VIDEOS_ICON = parseSvg(myVideosSvgRaw);
 export const DOWNLOADS_ICON = parseSvg(downloadsSvgRaw);
 /** Settings icon for the masthead custom-button bar (b/w silhouette from icon.svg — magic wand + stars). */
 export const SETTINGS_ICON = parseSvg(settingsSvgRaw);
+/** Home icon for the masthead replacement home button (Material Icons "home", filled). */
+export const HOME_ICON = parseSvg(homeSvgRaw);
