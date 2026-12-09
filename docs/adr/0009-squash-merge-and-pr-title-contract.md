@@ -1,6 +1,7 @@
 # ADR 0009: Squash-only merges with Conventional-Commits PR titles
 
-- Status: accepted (2026-10-25; amended 2026-11-10 — commit type → changelog visibility)
+- Status: accepted (2026-10-25; amended 2026-11-10 — commit type → changelog visibility;
+  amended 2026-12-08 — required check names the current CI `gate` job, not a legacy `build`)
 - Deciders: human + agent session
 - Applies to: repository merge settings, pull requests, `AGENTS.md`, `.github/PULL_REQUEST_TEMPLATE.md`
 
@@ -27,8 +28,10 @@ PRs, since self-approval is impossible.
    commits. `.github/PULL_REQUEST_TEMPLATE.md` carries the format reminder into every new PR.
 3. **Branch protection for `main`**: pull requests REQUIRED before merging (zero approvals
    required — solo maintainer, self-approval is impossible, and the bot's release PRs must
-   stay mergeable), required status check (`build` = CI), branches up to date, force pushes
-   and deletions blocked.
+   stay mergeable), required status check = the CI gate job (`gate` in
+   `.github/workflows/ci.yml`; the repository's required-check name must match that job's
+   check-run name — verify branch protection after any workflow rename), branches up to
+   date, force pushes and deletions blocked.
 4. **Release PRs are unaffected**: release-please detects its merged PRs by label and title, not
    by commit structure — squash-merging `chore(main): release X.Y.Z` is fully supported.
 5. **The commit type decides changelog visibility.** `release-please-config.json` configures no
@@ -71,7 +74,8 @@ PRs, since self-approval is impossible.
 ## References
 
 - Repository settings: merge strategy (squash-only, subject = PR title), branch protection for
-  `main` (required check `build`, up-to-date, no force pushes/deletions)
+  `main` (required check = the CI `gate` job's check-run name, up-to-date, no force
+  pushes/deletions)
 - `​.github/PULL_REQUEST_TEMPLATE.md` — title format reminder + checklist
 - `AGENTS.md` — "Git & PR Conventions" section
 - Prior ADR: [ADR 0008](0008-release-please-automation-contract.md) — the changelog machinery

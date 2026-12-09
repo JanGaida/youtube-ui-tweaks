@@ -1,1060 +1,1917 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   MARK: Settings panel styles — extracted from the panelStyles() monolith
+   MARK: v12 panel theme — scoped tokens + base + controls
    ─────────────────────────────────────────────────────────────────────────────
-   * Global classes (no scoped styles) — Trusted-Types-safe via Vite CSS injection
-     (textContent, no innerHTML). Imported in App.svelte. */
+   * Ported 1:1 from docs/prototypes/menu-redesign/v12.html. Every selector is
+     scoped to .yt-tweaks-panel so nothing leaks into YouTube.
+   * Tokens are prefixed (`--yt-tweaks-*`) to avoid collisions with YouTube's
+     global `--yt-*` custom properties.
+   * Prototype-only scaffolding (toolbar, stage, QA, demo badges) is NOT ported. */
 
+.yt-tweaks-panel,
+.yt-tweaks-drag-ghost {
+    /* ── Semantic tokens ─────────────────────────────────────────────── */
+    --yt-tweaks-brand: #ff0000;
+    --yt-tweaks-action-primary: #cc0000;
+    --yt-tweaks-accent: #ff0000;
+    --yt-tweaks-accent-fill: #cc0000;
+    --yt-tweaks-state-hover: rgba(255, 255, 255, 0.1);
+    --yt-tweaks-state-selected: rgba(255, 255, 255, 0.14);
+    --yt-tweaks-state-pressed: rgba(255, 255, 255, 0.2);
+    --yt-tweaks-state-border: rgba(255, 255, 255, 0.2);
+    --yt-tweaks-border-strong: rgba(255, 255, 255, 0.3);
+    --yt-tweaks-selected-text: #ffffff;
+    /* * YouTube chip surfaces: 10 % white on --yt-tweaks-bg (#0f0f0f) = #272727;
+         the active surface is the fill accent (white text, 5.9:1). Neutral state
+         layers still apply to segmented controls and palette rows (design-contracts.md/0021),
+         the section chips are YouTube-native (design-contracts.md). */
+    --yt-tweaks-chip-bg: #272727;
+    --yt-tweaks-chip-selected-bg: #cc0000;
+    --yt-tweaks-chip-hover: #3f3f3f;
+    /* * Focus is a neutral light ring (design-contracts.md): red stays the accent for surfaces and
+         strokes (slider fill, progress ring, markers, active chips), never the focus
+         indicator. A light ring is also what YouTube itself uses for keyboard focus. */
+    --yt-tweaks-chip-focus: #f1f1f1;
+    --yt-tweaks-focus: #f1f1f1;
+    --yt-tweaks-dirty: #f0a92e;
+    --yt-tweaks-ok: #35b86b;
+    --yt-tweaks-danger: #ff5b5b;
+    --yt-tweaks-state-on: var(--yt-tweaks-accent);
+    /* * Section-toggle ON uses the M3 primaryContainer pair (design-contracts.md): a dark selected
+         surface with a light handle and a light on-container label. The brand fill
+         (#cc0000) stays reserved for action surfaces (primary button, active chip). */
+    --yt-tweaks-toggle-on: #ffb4ab;
+    --yt-tweaks-toggle-on-track: #93000a;
+    --yt-tweaks-toggle-on-label: #ffdad6;
+    --yt-tweaks-toggle-on-track-hover: var(--yt-tweaks-state-hover);
+
+    --yt-tweaks-bg: #0f0f0f;
+    --yt-tweaks-header: var(--yt-tweaks-sidebar);
+    --yt-tweaks-sidebar: #181818;
+    --yt-tweaks-card: #1c1c1c;
+    --yt-tweaks-card-head: #1c1c1c;
+    --yt-tweaks-elevated: #212121;
+    --yt-tweaks-hover: rgba(255, 255, 255, 0.1);
+    --yt-tweaks-border: rgba(255, 255, 255, 0.2);
+    --yt-tweaks-border-soft: rgba(255, 255, 255, 0.1);
+    --yt-tweaks-frame-border: rgba(255, 255, 255, 0.16);
+    --yt-tweaks-text: #f1f1f1;
+    --yt-tweaks-text-2: #aaaaaa;
+    --yt-tweaks-text-3: #8b8b8b;
+    --yt-tweaks-red-strong: var(--yt-tweaks-action-primary);
+    --yt-tweaks-red-row: rgba(255, 91, 91, 0.08);
+    --yt-tweaks-danger-col: var(--yt-tweaks-danger);
+    --yt-tweaks-link: #3ea6ff;
+    /* * Changelog tones (design-contracts.md): one token per release-group type. Feat uses a
+         lighter red because #ff0000 small text on #1c1c1c fails AA (4.3:1); #ff6b6b
+         clears 4.5:1 while staying red.
+         ! Not a preview token: the category scenes use only the two `-pv-hit` levels,
+           never this 12 % alpha. */
+    --yt-tweaks-accent-soft: rgba(255, 0, 0, 0.12);
+    --yt-tweaks-accent-line: rgba(255, 0, 0, 0.45);
+    --yt-tweaks-tone-feat: #ff6b6b;
+    --yt-tweaks-tone-fix: var(--yt-tweaks-ok);
+    --yt-tweaks-tone-perf: var(--yt-tweaks-dirty);
+    --yt-tweaks-tone-docs: #a78bfa;
+    --yt-tweaks-tone-other: var(--yt-tweaks-text-3);
+
+    /* ── Typo scale (five steps, micro/decor ≥ 12px) ─────────────────── */
+    --yt-tweaks-fs-page: 20px;
+    --yt-tweaks-fs-head: 15px;
+    --yt-tweaks-fs-field: 13px;
+    --yt-tweaks-fs-meta: 12px;
+    --yt-tweaks-fs-micro: 12px;
+    --yt-tweaks-fs-decor: 12px;
+
+    /* * One gap for drag lists (design-contracts.md): between cards and above the first card,
+         so the list rhythm matches the section head. */
+    --yt-tweaks-dnd-gap: 6px;
+
+    color-scheme: dark;
+}
+
+/* ── Base (scoped) ──────────────────────────────────────────────────── */
+.yt-tweaks-panel,
+.yt-tweaks-panel *,
+.yt-tweaks-drag-ghost,
+.yt-tweaks-drag-ghost * {
+    box-sizing: border-box;
+}
+
+.yt-tweaks-panel,
+.yt-tweaks-drag-ghost {
+    font-family: Roboto, Arial, Helvetica, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--yt-tweaks-text);
+    -webkit-font-smoothing: antialiased;
+}
+
+.yt-tweaks-panel button,
+.yt-tweaks-panel input,
+.yt-tweaks-panel select,
+.yt-tweaks-drag-ghost button,
+.yt-tweaks-drag-ghost input,
+.yt-tweaks-drag-ghost select {
+    font: inherit;
+    color: inherit;
+}
+
+.yt-tweaks-panel button {
+    cursor: pointer;
+}
+
+.yt-tweaks-panel svg,
+.yt-tweaks-drag-ghost svg {
+    display: block;
+}
+
+.yt-tweaks-panel :focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 2px;
+}
+
+.yt-tweaks-panel mark {
+    padding: 0 1px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.18);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+    white-space: nowrap;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Panel frame + backdrop
+   ───────────────────────────────────────────────────────────────────── */
 .yt-tweaks-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    z-index: 2147483647;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    z-index: 2147483646;
+    background: rgba(0, 0, 0, var(--yt-tweaks-backdrop, 0.4));
 }
+
 .yt-tweaks-panel {
     position: fixed;
+    inset: 0;
     z-index: 2147483647;
-    background: #0f0f0f;
-    color: #f1f1f1;
-    border-radius: 12px;
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
-    width: 30vw;
-    height: 40vh;
-    max-width: 95vw;
-    max-height: 95vh;
     display: flex;
     flex-direction: column;
-    font-family: Roboto, Arial, sans-serif;
-    font-size: 14px;
-    animation: ytTweaksIn 0.16s ease-out;
+    width: min(var(--pan-w, 1120px), calc(100vw - 32px));
+    height: min(var(--pan-h, 760px), calc(100dvh - 32px));
+    min-height: min(360px, calc(100dvh - 32px));
+    margin: auto;
+    /* * Visible (not hidden): the eight resize handles sit outside the 1px border so they
+         never cover the content scrollbar. The header/status bar carry the corner radii. */
+    overflow: visible;
+    background: var(--yt-tweaks-bg);
+    color: var(--yt-tweaks-text);
+    border: 1px solid var(--yt-tweaks-frame-border);
+    border-radius: 12px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.55);
+    container-type: inline-size;
 }
-@keyframes ytTweaksIn {
-    from {
-        opacity: 0;
-        transform: scale(0.96);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
+
+/* * Floating geometry (default): explicit viewport coordinates from panel-geometry.ts.
+     The centered `inset: 0; margin: auto` above remains as a CSS-only fallback. */
+.yt-tweaks-panel.is-floating {
+    inset: auto;
+    margin: 0;
+    left: var(--pan-x, 0px);
+    top: var(--pan-y, 0px);
+}
+
+/* * Keep grab/resize cursors stable while the pointer leaves the header or a 6 px handle
+     during a captured gesture. */
+.yt-tweaks-panel.is-dragging,
+.yt-tweaks-panel.is-dragging * {
+    cursor: grabbing !important;
+    user-select: none;
+}
+
+.yt-tweaks-panel.is-resizing,
+.yt-tweaks-panel.is-resizing * {
+    cursor: var(--yt-tweaks-resize-cursor, default) !important;
+    user-select: none;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Resize handles — 4 edges + 4 corners
+   ─────────────────────────────────────────────────────────────────────
+   * Invisible hit areas outside the panel border; focusable buttons for keyboard resize
+     (Arrow keys, Home/End). Cursors mirror the panel-geometry direction mapping. */
+.yt-tweaks-resize-handles {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    pointer-events: none;
+}
+
+.yt-tweaks-rh {
+    position: absolute;
+    padding: 0;
+    border: 0;
+    margin: 0;
+    background: transparent;
+    pointer-events: auto;
+    appearance: none;
+    touch-action: none;
+}
+
+.yt-tweaks-rh:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: -2px;
+    border-radius: 2px;
+}
+
+/* * Coarse pointers get a larger touch target than the 6 px edge strip; the visible
+     handle geometry (focus ring, cursor) stays unchanged. */
+@media (pointer: coarse) {
+    .yt-tweaks-rh::after {
+        content: "";
+        position: absolute;
+        inset: -6px;
     }
 }
+
+.yt-tweaks-rh.n,
+.yt-tweaks-rh.s {
+    left: 12px;
+    right: 12px;
+    height: 6px;
+    cursor: ns-resize;
+}
+
+.yt-tweaks-rh.n {
+    top: -6px;
+}
+
+.yt-tweaks-rh.s {
+    bottom: -6px;
+}
+
+.yt-tweaks-rh.e,
+.yt-tweaks-rh.w {
+    top: 12px;
+    bottom: 12px;
+    width: 6px;
+    cursor: ew-resize;
+}
+
+.yt-tweaks-rh.e {
+    right: -6px;
+}
+
+.yt-tweaks-rh.w {
+    left: -6px;
+}
+
+.yt-tweaks-rh.ne,
+.yt-tweaks-rh.nw,
+.yt-tweaks-rh.se,
+.yt-tweaks-rh.sw {
+    width: 16px;
+    height: 16px;
+}
+
+.yt-tweaks-rh.ne {
+    top: -3px;
+    right: -3px;
+    cursor: nesw-resize;
+}
+
+.yt-tweaks-rh.nw {
+    top: -3px;
+    left: -3px;
+    cursor: nwse-resize;
+}
+
+.yt-tweaks-rh.se {
+    bottom: -3px;
+    right: -3px;
+    cursor: nwse-resize;
+}
+
+.yt-tweaks-rh.sw {
+    bottom: -3px;
+    left: -3px;
+    cursor: nesw-resize;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Skip link
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-skip {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 60;
+    padding: 6px 10px;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 6px;
+    background: var(--yt-tweaks-header);
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-meta);
+    text-decoration: none;
+    transform: translateY(-200%);
+    /* * The panel no longer clips (overflow: visible for the resize handles), so the
+         skip link must hide itself instead of relying on the panel's overflow. */
+    opacity: 0;
+    pointer-events: none;
+}
+
+.yt-tweaks-skip:focus-visible {
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Header
+   ───────────────────────────────────────────────────────────────────── */
 .yt-tweaks-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    background: #212121;
-    border-radius: 12px 12px 0 0;
+    gap: 6px;
+    flex: 0 0 52px;
+    padding: 0 8px 0 16px;
+    background: var(--yt-tweaks-header);
+    border-bottom: 1px solid var(--yt-tweaks-border-soft);
+    /* * Panel overflow is visible for the resize handles → the header supplies the top
+         corner radii itself. The whole header is the drag surface. */
+    border-radius: 11px 11px 0 0;
     cursor: grab;
     user-select: none;
-    flex-shrink: 0;
+    touch-action: none;
 }
-.yt-tweaks-title {
-    font-weight: 600;
-    font-size: 15px;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-}
+
 .yt-tweaks-title-icon {
-    width: 20px;
-    height: 20px;
-    flex-shrink: 0;
-    display: inline-block;
-}
-.yt-tweaks-close {
-    background: transparent;
-    border: 0;
-    color: #f1f1f1;
-    font-size: 18px;
-    cursor: pointer;
-    line-height: 1;
-    padding: 2px 6px;
-    border-radius: 6px;
-}
-.yt-tweaks-close:hover {
-    background: #303030;
-}
-.yt-tweaks-main {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-}
-.yt-tweaks-sidebar {
-    width: 172px;
-    flex-shrink: 0;
-    background: #181818;
-    border-right: 1px solid #303030;
-    display: flex;
-    flex-direction: column;
-    /* ! Overflow lives on the cat-list, NOT here: with overflow-y:auto on the sidebar,
-         the iconbar (export/import/reset/GitHub) scrolled away with the nav items — it
-         must stay pinned at the bottom of the sidebar while only the list scrolls. */
-    overflow: hidden;
-}
-.yt-tweaks-cat-list {
-    padding: 8px 0;
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-.yt-tweaks-iconbar {
-    display: flex;
-    gap: 4px;
-    padding: 8px 12px;
-    border-top: 1px solid #303030;
-    flex-shrink: 0;
-}
-.yt-tweaks-iconbar-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    background: transparent;
-    border: 0;
-    color: #888;
-    cursor: pointer;
-    border-radius: 6px;
-    transition:
-        background 0.12s,
-        color 0.12s;
-    text-decoration: none;
-}
-.yt-tweaks-iconbar-btn:hover {
-    background: #212121;
-    color: #f1f1f1;
-}
-.yt-tweaks-iconbar-btn svg {
-    display: block;
-}
-/* * Filled icons (GitHub) have inherent path padding → render slightly larger for visual parity */
-.yt-tweaks-iconbar-btn--filled svg {
-    width: 20px;
-    height: 20px;
-}
-.yt-tweaks-cat-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    background: transparent;
-    border: 0;
-    color: #aaa;
-    padding: 10px 14px;
-    cursor: pointer;
-    font: inherit;
-    text-align: left;
-    transition:
-        background 0.12s,
-        color 0.12s;
-}
-.yt-tweaks-cat-btn:hover {
-    background: #212121;
-    color: #f1f1f1;
-}
-.yt-tweaks-cat-btn.active {
-    background: #0f0f0f;
-    color: #f1f1f1;
-    border-left: 3px solid #ff0000;
-    padding-left: 11px;
-}
-.yt-tweaks-cat-icon {
-    display: inline-flex;
-    flex-shrink: 0;
-    color: currentColor;
-}
-.yt-tweaks-cat-icon svg {
-    display: block;
-}
-.yt-tweaks-cat-label {
-    font-size: 13px;
-}
-.yt-tweaks-cat-count {
-    margin-left: auto;
-    font-size: 10px;
-    color: #666;
-    background: #212121;
-    border-radius: 8px;
-    padding: 1px 6px;
-    flex-shrink: 0;
-}
-/* * Section sublist of the active category (indented under the category button) */
-.yt-tweaks-section-sublist {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    padding: 2px 0 6px 8px;
-}
-.yt-tweaks-section-sub-btn {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    background: transparent;
-    border: 0;
-    color: #777;
-    padding: 5px 14px 5px 24px;
-    cursor: pointer;
-    font: inherit;
-    font-size: 12px;
-    text-align: left;
-    transition:
-        background 0.12s,
-        color 0.12s;
-}
-.yt-tweaks-section-sub-btn:hover {
-    background: #212121;
-    color: #ccc;
-}
-/* * No active-section highlight (deliberately removed): sub-section buttons stay visually
-      flat — only the main category button (.yt-tweaks-cat-btn.active) is highlighted.
-      The .active class remains on the button as a state hook (scroll-spy), without CSS. */
-.yt-tweaks-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 0;
-    min-width: 0;
-    /* * overscroll-behavior: contain (with the JS trap in panel.ts) keeps wheel/touch inside
-        the panel — scrolling the settings must never chain into the YouTube page. */
-    overscroll-behavior: contain;
-    /* * scroll-padding-top ensures scrollIntoView(block:start) doesn't slam the
-     *   section against the content edge — some breathing room like the section-list padding. */
-    scroll-padding-top: 16px;
-}
-/* ─────────────────────────────────────────────────────────────────────────────
-   MARK: Section-List + Section — flat sections (no collapse)
-   ───────────────────────────────────────────────────────────────────────────── */
-/* * The masonry layout runs entirely in section-masonry.ts (shortest-column
-      packing, absolute cards in this container). Only optics + padding live
-      here; column count/balance/spacing are JS (the panel is user-resizable —
-      viewport-based media queries don't apply; CSS columns balance poorly
-      under high height variance, hence the JS approach). */
-.yt-tweaks-section-list {
-    padding: 14px 18px;
-}
-.yt-tweaks-section {
-    background: #161616;
-    border: 1px solid #252525;
-    border-radius: 8px;
-    /* * box-sizing needed so width (column width) includes the border — otherwise
-          each card would overshoot its column by 2px and the default spacing breaks. */
-    box-sizing: border-box;
-    overflow: hidden;
-}
-.yt-tweaks-section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 12px 14px;
-    background: #1a1a1a;
-    border-bottom: 1px solid #252525;
-}
-.yt-tweaks-section-headtext {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    flex: 1;
-}
-.yt-tweaks-section-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: #e0e0e0;
-    margin: 0;
-}
-.yt-tweaks-section-desc {
-    font-size: 11px;
-    color: #888;
-    line-height: 1.4;
-    margin: 0;
-}
-.yt-tweaks-section-body {
-    padding: 8px 14px;
-}
-/* ─── Disabled section body + fields (group Super-Switch off) ───────────────── */
-.yt-tweaks-section-disabled .yt-tweaks-field,
-.yt-tweaks-field-disabled {
-    opacity: 0.45;
-    pointer-events: none;
-}
-.yt-tweaks-field {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 7px 0;
-}
-.yt-tweaks-field-label {
-    color: #c0c0c0;
-    font-size: 13px;
-    min-width: 0;
-}
-/* ─── Field label sub-description (small gotcha text under the label) ──────── */
-.yt-tweaks-field-desc {
-    display: block;
-    color: #808080;
-    font-size: 11px;
-    line-height: 1.3;
-    margin-top: 2px;
-}
-/* ─── DraggableRow (DnD order) ────────────────────────────────────────── */
-.yt-tweaks-dnd-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 7px 0;
-    position: relative;
-}
-.yt-tweaks-dnd-row.dragging {
-    opacity: 0.4;
-}
-.yt-tweaks-dnd-row.drag-over {
-    cursor: grabbing;
-}
-.yt-tweaks-dnd-handle {
-    color: #666;
-    cursor: grab;
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    /* Button reset — the grip is a focusable <button> (keyboard reorder). */
-    padding: 0;
-    border: 0;
-    margin: 0;
-    background: transparent;
-    font: inherit;
-    appearance: none;
-    transition: color 0.12s;
-}
-.yt-tweaks-dnd-handle:focus-visible {
-    outline: 2px solid #44aaff;
-    outline-offset: 1px;
-    border-radius: 3px;
-}
-.yt-tweaks-dnd-handle:hover {
-    color: #f1f1f1;
-}
-.yt-tweaks-dnd-handle:active {
-    cursor: grabbing;
-}
-.yt-tweaks-dnd-indicator {
-    position: absolute;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: #ff0000;
-    z-index: 5;
-    pointer-events: none;
-}
-.yt-tweaks-dnd-indicator:first-child {
-    top: 0;
-}
-.yt-tweaks-dnd-indicator:last-child {
-    bottom: 0;
-}
-.yt-tweaks-ds-subsection {
-    margin-top: 12px;
-}
-.yt-tweaks-ds-subsection:first-child {
-    margin-top: 4px;
-}
-.yt-tweaks-ds-subsection-title {
-    font-size: 11px;
-    color: #999;
-    padding: 8px 0 4px;
-    border-top: 1px solid #2a2a2a;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-}
-.yt-tweaks-ds-subsection-body {
-    padding: 2px 0 4px;
-}
-.yt-tweaks-switch-row {
-    display: flex !important;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    margin: 0 !important;
-    justify-content: flex-end !important;
-}
-.yt-tweaks-switch-track {
-    display: inline-block;
-    position: relative;
-    width: 40px;
-    height: 18px;
-    background: #2a2a2a;
-    border: 1px solid #444;
-    border-radius: 9999px;
-    box-shadow:
-        inset 0 0.1em 0.03em #0002,
-        inset 0 0.1em 0.3em #0003;
-    transition:
-        background 0.2s,
-        border-color 0.2s;
-    flex-shrink: 0;
-}
-.yt-tweaks-switch-track:has(.yt-tweaks-switch-input:checked) {
-    background: #5a1818;
-    border-color: #cc2222;
-}
-.yt-tweaks-switch-input {
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 10;
-    width: 100%;
-    height: 100%;
-    cursor: pointer;
-    opacity: 0;
-}
-.yt-tweaks-switch-thumb {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    z-index: 2;
-    display: grid;
-    place-content: center;
-    font-size: 11px;
-    font-family: Arial, sans-serif;
-    font-weight: bold;
-    box-sizing: border-box;
-    color: #ccc;
-    background: #444;
-    transition: 0.25s ease-in-out;
-}
-.yt-tweaks-switch-input:checked + .yt-tweaks-switch-thumb {
-    transform: translateX(22px);
-    background: #cc2222;
-    color: #fff;
-}
-.yt-tweaks-switch-track:has(.yt-tweaks-switch-input:disabled) {
-    opacity: 0.4;
-    cursor: default;
-}
-/* ─────────────────────────────────────────────────────────────────────────────
-   MARK: Segmented Control — compact enum selector (custom buttons etc.)
-   ─────────────────────────────────────────────────────────────────────────────
-   * All options visible in one pill track, a red indicator slides to the active
-     segment (slide transition analogous to the switch thumb). data-active-index
-     drives the indicator position via --seg-index (calc formula, no JS styling needed).
-   * Theme: bg #1a1a1a / border #3a3a3a / accent #cc2222 / accent-soft #5a1818. */
-.yt-tweaks-seg {
-    position: relative;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: 2px;
-    width: 96px;
-    height: 24px;
-    padding: 2px;
-    background: #1a1a1a;
-    border: 1px solid #3a3a3a;
-    border-radius: 8px;
-    flex-shrink: 0;
-    cursor: pointer;
-}
-.yt-tweaks-seg:focus-visible {
-    outline: 1px solid #cc2222;
-    outline-offset: 1px;
-}
-.yt-tweaks-seg-ind {
-    position: absolute;
-    top: 2px;
-    bottom: 2px;
-    /* * Width = 1 segment (content minus padding minus gaps), position via --seg-index. */
-    width: calc((100% - 4px - (var(--seg-count, 3) - 1) * 2px) / var(--seg-count, 3));
-    left: calc(2px + var(--seg-index) * ((100% - 4px - (var(--seg-count, 3) - 1) * 2px) / var(--seg-count, 3) + 2px));
-    background: #5a1818;
-    border: 1px solid #cc2222;
-    border-radius: 6px;
-    box-sizing: border-box;
-    transition: left 0.18s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.yt-tweaks-seg button {
-    position: relative;
-    z-index: 2;
     display: grid;
     place-items: center;
-    background: none;
-    border: 0;
-    padding: 0;
-    color: #666;
-    cursor: pointer;
-    border-radius: 6px;
+    flex: 0 0 auto;
+    color: var(--yt-tweaks-text);
 }
-.yt-tweaks-seg button:hover:not([aria-checked="true"]) {
-    color: #999;
+
+.yt-tweaks-title-icon img {
+    width: 26px;
+    height: 26px;
+    display: block;
 }
-.yt-tweaks-seg button[aria-checked="true"] {
-    color: #f1f1f1;
-}
-.yt-tweaks-seg button:focus-visible {
-    outline: 1px solid #cc2222;
-    outline-offset: 0;
-}
-.yt-tweaks-seg-txt {
-    font-size: 10px;
-    white-space: nowrap;
-}
-.yt-tweaks-seg-disabled {
-    opacity: 0.4;
-    pointer-events: none;
-    cursor: default;
-}
-.yt-tweaks-panel label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin: 6px 0;
-}
-.yt-tweaks-panel input[type="text"]:not(.yt-tweaks-stepper-num) {
-    width: 170px;
-    box-sizing: border-box;
-    background: #212121;
-    color: #f1f1f1;
-    border: 1px solid #303030;
-    border-radius: 6px;
-    padding: 4px 8px;
-    font: inherit;
-    transition: border-color 0.12s;
-}
-.yt-tweaks-panel input[type="text"]:not(.yt-tweaks-stepper-num).invalid {
-    border-color: #ff0000;
-}
-.yt-tweaks-panel input[type="text"]:not(.yt-tweaks-stepper-num).valid {
-    border-color: #2e7d32;
-}
-/* ─────────────────────────────────────────────────────────────────────────────
-   MARK: Custom Dropdown (DD7 Two-Line Rich) — replaces native <select>
-   ─────────────────────────────────────────────────────────────────────────────
-   * Clipping-safe: the popout is position:fixed. .yt-tweaks-panel is itself fixed
-     without a persistent transform → the fixed child uses the viewport as its
-     containing block and escapes .yt-tweaks-content (overflow-y:auto). No portal needed.
-   * Theme: bg #212121 / border #303030 / hover #2a2a2a / accent #ff0000 /
-     selected-HG #2e1414 / sub #777. Reposition-on-scroll via rAF (JS in Select.svelte). */
-.yt-tweaks-dropdown {
-    position: relative;
-}
-.yt-tweaks-dropdown-trigger {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 170px;
-    box-sizing: border-box;
-    background: #212121;
-    color: #f1f1f1;
-    border: 1px solid #303030;
-    border-radius: 6px;
-    padding: 4px 8px;
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-    transition:
-        border-color 0.12s,
-        background 0.12s;
-}
-.yt-tweaks-dropdown-trigger:hover {
-    border-color: #555;
-    background: #2a2a2a;
-}
-.yt-tweaks-dropdown-trigger.open {
-    border-color: #ff0000;
-}
-.yt-tweaks-dropdown-trigger:focus-visible {
-    outline: 2px solid #ff0000;
-    outline-offset: 1px;
-}
-.yt-tweaks-dropdown-trigger:disabled {
-    opacity: 0.45;
-    pointer-events: none;
-}
-.yt-tweaks-dropdown-trigger-label {
+
+.yt-tweaks-title {
+    /* * Shrink weight 100 vs. the status cluster's 1: the app title ellipsizes first, so the
+         autosave text only gives up width after the title has none left. */
+    flex: 0 100 auto;
     min-width: 0;
     overflow: hidden;
+    font-size: var(--yt-tweaks-fs-head);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.yt-tweaks-dropdown-chevron {
-    flex-shrink: 0;
-    width: 14px;
-    height: 14px;
-    color: #888;
-    transition: transform 0.18s ease;
-}
-.yt-tweaks-dropdown-trigger.open .yt-tweaks-dropdown-chevron {
-    transform: rotate(180deg);
-    color: #ff0000;
+
+.yt-tweaks-iconbtn {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
 }
 
-/* Floating popout — clipping-safe via position:fixed (JS sets the coordinates) */
-.yt-tweaks-dropdown-popout {
-    position: fixed;
-    z-index: 9999;
-    min-width: 170px;
-    max-width: 260px;
-    max-height: calc(100vh - 24px);
+.yt-tweaks-iconbtn:hover:not(:disabled) {
+    background: var(--yt-tweaks-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-iconbtn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.yt-tweaks-header-status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding-left: 8px;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+.yt-tweaks-header-status .yt-tweaks-status-ready {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.yt-tweaks-header-status .yt-tweaks-status-state {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Header action chips
+   ─────────────────────────────────────────────────────────────────────
+   * One chip anatomy for undo/search/size/close: 30 px square, 8 px radius and the
+     YouTube chip surface. Undo is the orange session-change action; close
+     keeps a danger hover, everything else stays neutral. */
+.yt-tweaks-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+.yt-tweaks-header-chip {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--yt-tweaks-chip-bg);
+    color: var(--yt-tweaks-text-2);
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-header-chip:hover:not(:disabled) {
+    background: var(--yt-tweaks-chip-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-header-chip:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.yt-tweaks-header-chip--undo {
+    background: rgba(240, 169, 46, 0.16);
+    color: var(--yt-tweaks-dirty);
+}
+
+.yt-tweaks-header-chip--undo:hover:not(:disabled) {
+    background: rgba(240, 169, 46, 0.26);
+    color: var(--yt-tweaks-dirty);
+}
+
+.yt-tweaks-header-chip--close:hover:not(:disabled) {
+    background: rgba(255, 91, 91, 0.14);
+    color: var(--yt-tweaks-danger);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Autosave status indicator (header status cluster)
+   ─────────────────────────────────────────────────────────────────────
+   * The ring restarts per change through the {#key pendingSeq} block; the
+     duration comes from the inline --yt-tweaks-autosave-ms custom property.
+   * Circle r=5.5 → circumference 2π·5.5 ≈ 34.56 (kept in sync with the component). */
+.yt-tweaks-status-indicator {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    /* * Grey = nothing written yet this session; the boot "saved" state is already current. */
+    color: var(--yt-tweaks-text-3);
+}
+
+.yt-tweaks-status-indicator.is-applied {
+    color: var(--yt-tweaks-ok);
+}
+
+.yt-tweaks-status-indicator.is-paused {
+    color: var(--yt-tweaks-dirty);
+}
+
+.yt-tweaks-status-ring {
+    width: 14px;
+    height: 14px;
+    transform: rotate(-90deg);
+}
+
+.yt-tweaks-status-ring-track,
+.yt-tweaks-status-ring-progress {
+    fill: none;
+    stroke-width: 1.5;
+}
+
+.yt-tweaks-status-ring-track {
+    stroke: var(--yt-tweaks-text-3);
+    opacity: 1;
+}
+
+.yt-tweaks-status-ring-progress {
+    stroke: var(--yt-tweaks-accent);
+    stroke-linecap: round;
+    stroke-dasharray: var(--yt-tweaks-autosave-circumference, 34.56);
+    stroke-dashoffset: var(--yt-tweaks-autosave-circumference, 34.56);
+    animation: yt-tweaks-autosave-fill var(--yt-tweaks-autosave-ms, 2000ms) linear forwards;
+}
+
+.yt-tweaks-status-indicator.is-paused .yt-tweaks-status-ring-progress {
+    stroke: var(--yt-tweaks-dirty);
+    stroke-dashoffset: 0;
+    animation: none;
+}
+
+@keyframes yt-tweaks-autosave-fill {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Tweaks-off banner
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-banner {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid rgba(240, 169, 46, 0.35);
+    background: rgba(240, 169, 46, 0.1);
+    color: var(--yt-tweaks-dirty);
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Content + pages
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-content {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background: #212121;
-    border: 1px solid #303030;
-    border-radius: 6px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
-    padding: 4px;
-    animation: ytTweaksDdPop 0.12s ease-out;
+    scroll-padding-top: 64px;
+    scroll-behavior: smooth;
 }
-@keyframes ytTweaksDdPop {
+
+.yt-tweaks-page {
+    padding: 18px 20px 28px;
+}
+
+.yt-tweaks-page--atelier {
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+.yt-tweaks-page.is-entering {
+    animation: yt-tweaks-page-in 120ms ease-out;
+}
+
+/* * Marked on the content wrapper for one tick after navigation; animates every
+     page type (start, category, data, info) without remounting the panel. */
+.yt-tweaks-content.is-entering .yt-tweaks-page {
+    animation: yt-tweaks-page-in 120ms ease-out;
+}
+
+@keyframes yt-tweaks-page-in {
     from {
         opacity: 0;
-        transform: translateY(-4px);
+        transform: translateY(2px);
     }
     to {
         opacity: 1;
         transform: translateY(0);
     }
 }
-.yt-tweaks-dropdown-opt {
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Cards + sections
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-sections {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+}
+
+.yt-tweaks-card,
+.yt-tweaks-section {
+    width: 100%;
+    overflow: hidden;
+    background: var(--yt-tweaks-card);
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+}
+
+.yt-tweaks-card:focus-visible,
+.yt-tweaks-section:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--yt-tweaks-focus);
+}
+
+.yt-tweaks-card.is-flash,
+.yt-tweaks-section.is-flash {
+    background: #272727;
+    box-shadow: inset 2px 0 0 var(--yt-tweaks-focus);
+    transition: background 0.45s ease-out;
+}
+
+/* * Palette field jumps land on the concrete row inside a section (or on a drag row), so the
+     navigation flash is scoped there instead of the whole card. */
+.yt-tweaks-field.is-flash,
+.yt-tweaks-dnd-row.is-flash {
+    background: #272727;
+    box-shadow: inset 2px 0 0 var(--yt-tweaks-focus);
+    border-radius: 6px;
+    transition: background 0.45s ease-out;
+}
+
+.yt-tweaks-section-head,
+.yt-tweaks-card-head {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 8px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 13px;
-    color: #ccc;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px 10px;
+    background: var(--yt-tweaks-card-head);
+    border-bottom: 1px solid var(--yt-tweaks-border-soft);
+    box-shadow:
+        inset 2px 0 0 transparent,
+        inset 0 0 0 999px rgba(255, 255, 255, 0);
     transition:
-        background 0.1s,
-        color 0.1s;
+        box-shadow 0.45s ease-out,
+        border-bottom-color 0.45s ease-out;
 }
-.yt-tweaks-dropdown-opt:hover,
-.yt-tweaks-dropdown-opt.active {
-    background: #2a2a2a;
-    color: #f1f1f1;
+
+.yt-tweaks-card.is-flash .yt-tweaks-section-head,
+.yt-tweaks-card.is-flash .yt-tweaks-card-head,
+.yt-tweaks-section.is-flash .yt-tweaks-section-head {
+    border-bottom-color: var(--yt-tweaks-border);
+    box-shadow:
+        inset 2px 0 0 var(--yt-tweaks-focus),
+        inset 0 0 0 999px rgba(255, 255, 255, 0.06);
 }
-.yt-tweaks-dropdown-opt.selected {
-    background: #2e1414;
-    color: #f1f1f1;
-}
-.yt-tweaks-dropdown-opt-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
+
+.yt-tweaks-section-headtext,
+.yt-tweaks-card-headtext {
     flex: 1;
+    min-width: 0;
 }
-.yt-tweaks-dropdown-opt-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.yt-tweaks-dropdown-opt-desc {
-    font-size: 10px;
-    color: #777;
-    line-height: 1.3;
-    margin-top: 1px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.yt-tweaks-dropdown-check {
-    flex-shrink: 0;
-    width: 14px;
-    height: 14px;
-    color: #ff0000;
-    opacity: 0;
-}
-.yt-tweaks-dropdown-opt.selected .yt-tweaks-dropdown-check {
-    opacity: 1;
-}
-.yt-tweaks-about {
-    padding: 4px 0;
-}
-.yt-tweaks-about-title {
-    font-size: 16px;
-    font-weight: 600;
-    margin-bottom: 14px;
-}
-/* * About rows are compact (label + value grouped with a gap, not space-between):
-      the gap must not scale with panel width — key and value belong together optically. */
-.yt-tweaks-about-row {
+
+.yt-tweaks-section-titlerow,
+.yt-tweaks-card-titlerow {
     display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 6px 0;
-    border-bottom: 1px solid #212121;
-}
-.yt-tweaks-about-rows .yt-tweaks-about-row:last-child {
-    border-bottom: none;
-}
-.yt-tweaks-about-key {
-    color: #aaa;
-    flex-shrink: 0;
-}
-.yt-tweaks-about-val {
-    color: #f1f1f1;
-}
-.yt-tweaks-about-pill {
-    padding: 2px 10px;
-    border: 1px solid #2a2a2a;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.06);
-    font-size: 11px;
-    font-weight: 600;
-}
-.yt-tweaks-about-link {
-    display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: #3ea6ff;
-    text-decoration: none;
 }
-.yt-tweaks-about-link svg {
-    flex-shrink: 0;
-}
-.yt-tweaks-about-link:hover {
-    text-decoration: underline;
-}
-/* * Changelog block: header row (title + version pill), left-ruled body listing the
-      entries, scope-highlighted bullets. One rendered section = the installed version. */
-.yt-tweaks-about-changelog {
-    margin-top: 16px;
-}
-.yt-tweaks-changelog-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 8px;
-}
-.yt-tweaks-changelog-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: #aaa;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-.yt-tweaks-changelog-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 3px 10px;
-    border: 1px solid #2a2a2a;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.06);
-    color: #f1f1f1;
-    font-size: 11px;
+
+.yt-tweaks-section-title,
+.yt-tweaks-card-title {
+    margin: 0;
+    min-width: 0;
+    font-size: var(--yt-tweaks-fs-head);
     font-weight: 600;
 }
-.yt-tweaks-changelog-date {
-    color: #aaa;
-    font-weight: 400;
-}
-.yt-tweaks-changelog-body {
-    padding-left: 12px;
-    border-left: 2px solid #212121;
-}
-.yt-tweaks-changelog-group {
-    margin: 8px 0 2px;
-    font-size: 10px;
-    font-weight: 600;
-    color: #aaa;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.yt-tweaks-changelog-entry {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 4px 0;
-    color: #ccc;
-    font-size: 12px;
+
+.yt-tweaks-section-desc,
+.yt-tweaks-card-desc {
+    margin: 2px 0 0;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
     line-height: 1.45;
 }
-.yt-tweaks-changelog-entry::before {
-    content: "•";
-    color: #555;
-    flex-shrink: 0;
+
+/* * Right-aligned metadata in a card head (e.g. changelog release count). */
+.yt-tweaks-card-meta {
+    margin-left: auto;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
-.yt-tweaks-changelog-scope {
-    color: #3ea6ff;
-    font-weight: 600;
-    flex-shrink: 0;
+
+.yt-tweaks-section-actions {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8px;
+    margin-top: 1px;
 }
-.yt-tweaks-changelog-mismatch {
-    margin-top: 6px;
-    padding: 6px 8px;
-    border: 1px solid #903b23;
-    border-radius: 4px;
-    color: #ff8a73;
-    font-size: 11px;
-}
-.yt-tweaks-changelog-full {
+
+.yt-tweaks-section-reset {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-top: 10px;
-    font-size: 12px;
-    color: #3ea6ff;
-    text-decoration: none;
-}
-.yt-tweaks-changelog-full:hover {
-    text-decoration: underline;
-}
-.yt-tweaks-debug-status {
-    margin-top: 8px;
-}
-.yt-tweaks-debug-report {
-    display: inline-flex;
-    align-items: center;
-    padding: 6px 12px;
-    background: #272727;
-    color: #f1f1f1;
-    border: 1px solid #3f3f3f;
-    border-radius: 6px;
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-weight: 600;
+    white-space: nowrap;
     transition:
-        background 0.12s,
-        border-color 0.12s;
-}
-.yt-tweaks-debug-report:hover {
-    background: #303030;
-    border-color: #555;
-}
-.yt-tweaks-debug-report-status {
-    margin-top: 6px;
-    font-size: 12px;
-}
-.yt-tweaks-debug-report-status.yt-tweaks-debug-report-ok {
-    color: #3ea6ff;
-}
-.yt-tweaks-debug-report-status.yt-tweaks-debug-report-error {
-    color: #ff6b6b;
-}
-.yt-tweaks-debug-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 5px 0;
-    border-bottom: 1px solid #212121;
+        background-color 140ms ease-out,
+        border-color 140ms ease-out,
+        color 140ms ease-out;
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   MARK: Stepper — −[n]+ pill for percent/int values (no range track)
-   ─────────────────────────────────────────────────────────────────────────────
-   * Proportions = dropdown trigger (panel.css:478): 170px width, radius 6,
-     font-size 13px, 4px/8px rhythm → both controls read as siblings.
-   * The unit is a silent segment INSIDE the 170px (analogous to the chevron
-     corner in the trigger) — total width stays constant regardless of unit.
-   ───────────────────────────────────────────────────────────────────────────── */
-.yt-tweaks-stepper {
-    display: inline-flex;
-    align-items: stretch;
-    width: 170px;
-    box-sizing: border-box;
-    background: #212121;
-    border: 1px solid #303030;
-    border-radius: 6px;
-    overflow: hidden;
-    flex-shrink: 0;
-    transition:
-        border-color 0.12s,
-        background 0.12s;
+.yt-tweaks-section-reset:hover:not(:disabled) {
+    border-color: var(--yt-tweaks-state-border);
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
 }
-.yt-tweaks-stepper:hover {
-    background: #2a2a2a;
-    border-color: #555;
+
+.yt-tweaks-section-reset:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--yt-tweaks-focus);
 }
-.yt-tweaks-stepper.disabled {
+
+.yt-tweaks-section-reset:disabled {
     opacity: 0.45;
+    cursor: default;
+}
+
+.yt-tweaks-section-body,
+.yt-tweaks-card-body {
+    padding: 2px 14px 8px;
+}
+
+/* * A section whose fields are all `visibleWhen`-hidden (e.g. the Custom Features master
+     switch off) keeps only its header — no empty padded strip below it. */
+.yt-tweaks-section-body:empty {
+    display: none;
+}
+
+/* * Stable offsetParent for drag geometry: DragList measures rows with
+     `offsetTop`/`offsetHeight`, and the pointer is converted into this box's
+     layout space (design-contracts.md). */
+.yt-tweaks-section-body {
+    position: relative;
+}
+
+/* * Lists of drag cards start with the same gap they use between cards (design-contracts.md):
+     body top padding and the slot margin share `--yt-tweaks-dnd-gap`. The slot
+     wrapper is the flip target (design-contracts.md). */
+.yt-tweaks-section-body:has(> .yt-tweaks-dnd-slot),
+.yt-tweaks-card-body:has(> .yt-tweaks-dnd-slot) {
+    padding-top: var(--yt-tweaks-dnd-gap);
+}
+
+.yt-tweaks-section.is-off .yt-tweaks-section-title {
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-section.is-off .yt-tweaks-section-body {
+    opacity: 0.7;
+}
+
+.yt-tweaks-section.is-dep-disabled .yt-tweaks-section-body {
+    opacity: 0.68;
+}
+
+.yt-tweaks-section-dep {
+    margin: 4px 0 0;
+    color: var(--yt-tweaks-dirty);
+    font-size: var(--yt-tweaks-fs-micro);
+    line-height: 1.35;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Fields
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-areas:
+        "label control"
+        "desc  control";
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 2px;
+    padding: 8px 0;
+}
+
+.yt-tweaks-field--select {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+        "label"
+        "desc"
+        "control";
+    row-gap: 4px;
+    padding-block: 8px;
+}
+
+.yt-tweaks-field--select .yt-tweaks-field-control {
+    display: block;
+}
+
+.yt-tweaks-field-text {
+    grid-area: label;
+    min-width: 0;
+}
+
+.yt-tweaks-field-label {
+    min-width: 0;
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-field);
+    font-weight: 500;
+}
+
+.yt-tweaks-field-desc {
+    grid-area: desc;
+    align-self: start;
+    margin: 0;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-micro);
+    line-height: 1.35;
+}
+
+.yt-tweaks-field-control {
+    grid-area: control;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+
+.yt-tweaks-field:has(.yt-tweaks-input) .yt-tweaks-field-control {
+    display: contents;
+}
+
+.yt-tweaks-field:has(.yt-tweaks-input) .yt-tweaks-input {
+    grid-area: control;
+}
+
+/* * Paired text inputs (singular/plural): the wrapper owns the grid cell, both inputs
+     stay inside it — the generic `:has(.yt-tweaks-input)` rule would stack them.
+   * The control already becomes `display: contents` through the generic rule above. */
+.yt-tweaks-pair {
+    grid-area: control;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.yt-tweaks-field:has(.yt-tweaks-pair) .yt-tweaks-pair .yt-tweaks-input {
+    grid-area: auto;
+    min-width: 0;
+    max-width: 120px;
+}
+
+.yt-tweaks-field.is-dependency-disabled .yt-tweaks-field-label {
+    color: var(--yt-tweaks-text-3);
+    opacity: 0.7;
+}
+
+.yt-tweaks-dep-hint {
+    grid-column: 1 / -1;
+    margin: 2px 0 0;
+    color: var(--yt-tweaks-dirty);
+    font-size: var(--yt-tweaks-fs-micro);
+    line-height: 1.35;
+}
+
+.yt-tweaks-field-error {
+    grid-column: 1 / -1;
+    margin: 2px 0 0;
+    color: var(--yt-tweaks-danger);
+    font-size: var(--yt-tweaks-fs-micro);
+    line-height: 1.35;
+}
+
+/* * TextInput renders its own error node (inside the control wrapper). The
+     wrapper uses display:contents for text fields, so the node becomes a direct
+     grid item and spans both columns like the field-level hint. */
+
+.yt-tweaks-text-error {
+    grid-column: 1 / -1;
+    margin: 2px 0 0;
+    color: var(--yt-tweaks-danger);
+    font-size: var(--yt-tweaks-fs-micro);
+    line-height: 1.35;
+}
+
+.yt-tweaks-subsection {
+    margin: 14px 0 0;
+    color: var(--yt-tweaks-text-3);
+    font-size: var(--yt-tweaks-fs-meta);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Section toggle (M3 switch, label on track, role=switch)
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-section-toggle {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--yt-tweaks-text-2);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.yt-tweaks-section-toggle-track {
+    position: relative;
+    display: block;
+    flex: 0 0 auto;
+    width: 64px;
+    height: 24px;
+    border-radius: 8px;
+    background: var(--yt-tweaks-border);
+    transition:
+        background-color 140ms ease-out,
+        box-shadow 140ms ease-out;
+}
+
+.yt-tweaks-section-toggle-thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: var(--yt-tweaks-text-2);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    transition:
+        transform 160ms ease-out,
+        background-color 140ms ease-out;
     pointer-events: none;
 }
-.yt-tweaks-step-btn {
-    width: 30px;
-    background: transparent;
-    color: #ddd;
-    border: 0;
-    cursor: pointer;
-    font: inherit;
-    font-size: 13px;
+
+/* * The label occupies the free track half opposite the thumb and slides with it. */
+.yt-tweaks-section-toggle-label {
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 32px;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    font-weight: 600;
     line-height: 1;
-    padding: 0;
+    text-align: center;
+    transform: translateY(-50%) translateX(24px);
+    transition:
+        transform 160ms ease-out,
+        color 140ms ease-out;
+    pointer-events: none;
+}
+
+.yt-tweaks-section-toggle:hover .yt-tweaks-section-toggle-track {
+    background: var(--yt-tweaks-border-strong);
+}
+
+.yt-tweaks-section-toggle.is-on .yt-tweaks-section-toggle-track {
+    background: var(--yt-tweaks-toggle-on-track);
+}
+
+.yt-tweaks-section-toggle.is-on:hover .yt-tweaks-section-toggle-track {
+    box-shadow: inset 0 0 0 999px var(--yt-tweaks-toggle-on-track-hover);
+}
+
+.yt-tweaks-section-toggle.is-on .yt-tweaks-section-toggle-thumb {
+    transform: translateX(40px);
+    background: var(--yt-tweaks-toggle-on);
+}
+
+.yt-tweaks-section-toggle.is-on .yt-tweaks-section-toggle-label {
+    color: var(--yt-tweaks-toggle-on-label);
+    transform: translateY(-50%) translateX(0);
+}
+
+.yt-tweaks-section-toggle:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 3px;
+    border-radius: 8px;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Segmented control (all selects, native radios, single row)
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-segfield {
     display: flex;
+    align-items: stretch;
+    gap: 3px;
+    width: 100%;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 9px;
+    background: var(--yt-tweaks-sidebar);
+}
+
+/* * The track is the only scroll container: it clips the row, snaps to option starts and
+     keeps the 3px gutter as padding, so a focused pill's 2px ring is never cut off. The
+     scrollbar stays hidden — a partial pill plus the arrow pair are the affordance. */
+.yt-tweaks-segtrack {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 3px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 3px;
+}
+
+.yt-tweaks-segtrack::-webkit-scrollbar {
+    display: none;
+}
+
+/* * Left-button panning: the grab cursor only advertises itself on an overflowing row, and
+     `user-select: none` keeps a pan from starting a text selection. */
+.yt-tweaks-segtrack.is-scrollable {
+    cursor: grab;
+    user-select: none;
+}
+
+.yt-tweaks-segtrack.is-dragging {
+    cursor: grabbing;
+    scroll-snap-type: none;
+}
+
+.yt-tweaks-segtrack.is-dragging .yt-tweaks-segopt,
+.yt-tweaks-segtrack.is-dragging .yt-tweaks-segopt-label {
+    cursor: grabbing;
+}
+
+/* * Content row: `max-content` keeps the natural pill widths, `min-width: 100%` lets the
+     options grow into the free space while they still fit. */
+.yt-tweaks-seginner {
+    display: flex;
+    gap: 3px;
+    width: max-content;
+    min-width: 100%;
+}
+
+/* * `flex-basis: 0` + `min-width: max-content` yields equal-width columns while the labels
+     fit (no dead gutter) and natural widths once the row overflows — labels never wrap. */
+.yt-tweaks-segopt {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    min-width: max-content;
+    scroll-snap-align: start;
+}
+
+.yt-tweaks-segopt input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* * Stacked content: label on line 1, size/spacing suffix on line 2. Both lines stay on one
+     line (the row scrolls instead of wrapping); 40px min-height makes suffix rows (~39px)
+     and single-line rows share one height, so every segmented control lines up. */
+.yt-tweaks-segopt-label {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    user-select: none;
-    transition:
-        background 0.12s,
-        color 0.12s,
-        transform 0.05s;
-}
-.yt-tweaks-step-btn:hover {
-    background: #2f2f2f;
-    color: #fff;
-}
-.yt-tweaks-step-btn:active {
-    transform: scale(0.9);
-    color: #ff0000;
-}
-.yt-tweaks-step-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
-    transform: none;
-}
-.yt-tweaks-stepper-num {
-    box-sizing: border-box;
-    background: transparent;
-    color: #f1f1f1;
-    border: 0;
-    border-left: 1px solid #303030;
-    border-right: 1px solid #303030;
-    /* * 4px vertical padding = trigger rhythm → pill height == trigger height
-       (13px font + 8px vertical padding + 2px border, no fixed value needed) */
-    padding: 4px;
-    font: inherit;
-    font-size: 13px;
-    text-align: center;
-    flex: 1;
-    min-width: 0;
-    width: 48px;
-}
-.yt-tweaks-stepper-num::-webkit-inner-spin-button,
-.yt-tweaks-stepper-num::-webkit-outer-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-}
-.yt-tweaks-stepper-num:focus {
-    outline: none;
-    background: #1a1a1a;
-}
-.yt-tweaks-stepper-num.invalid {
-    color: #ff4d4d;
-}
-.yt-tweaks-stepper-num:disabled {
-    cursor: default;
-}
-.yt-tweaks-stepper-unit {
-    display: flex;
-    align-items: center;
-    padding: 4px 8px 4px 6px;
-    border-left: 1px solid #303030;
-    font-size: 12px;
-    color: #888;
-    white-space: nowrap;
-    flex-shrink: 0;
-    user-select: none;
-}
-.yt-tweaks-number {
-    width: 48px;
-    box-sizing: border-box;
-    background: #212121;
-    color: #f1f1f1;
-    border: 1px solid #303030;
+    gap: 1px;
+    min-height: 40px;
+    padding: 4px 10px;
     border-radius: 6px;
-    padding: 3px 4px;
-    font: inherit;
-    font-size: 12px;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    line-height: 1.25;
     text-align: center;
-    flex-shrink: 0;
-}
-.yt-tweaks-number.invalid {
-    border-color: #ff4d4d;
-    color: #ff4d4d;
+    cursor: pointer;
+    transition:
+        background-color 120ms ease-out,
+        color 120ms ease-out,
+        box-shadow 120ms ease-out;
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   MARK: Resize handles — 8 handles (4 edges + 4 corners) at the panel border
-   ───────────────────────────────────────────────────────────────────────────── */
-.yt-tweaks-resize-handles {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 10;
+.yt-tweaks-segopt-text {
+    white-space: nowrap;
 }
-.yt-tweaks-rh {
-    position: absolute;
-    pointer-events: auto;
-    /* Button reset — the handles are focusable <button>s (keyboard resize); without
-       this they would inherit the native button chrome. */
+
+/* * Text + optional suffix stack. Color-mode options switch the label to a row so the
+     swatch sits left of the stack without changing the two-line geometry. */
+.yt-tweaks-segopt-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+}
+
+.yt-tweaks-segopt-label.has-swatch,
+.yt-tweaks-segopt-label.has-icon {
+    flex-direction: row;
+    gap: 6px;
+}
+
+/* * Decorative option glyph (curve axes): fixed box before the text stack, inherits the
+     pill's text color so unchecked/disabled/selected states match the label. */
+.yt-tweaks-segopt-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+/* * Every swatch is a 14px circle with a subtle ring so light presets stay visible on
+     the dark track; "custom" gets a stronger white/gray ring. */
+.yt-tweaks-segopt-swatch {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+/* * "default" = no color override → gray/black diagonal stripes (panel is dark-only). */
+.yt-tweaks-segopt-swatch[data-swatch="striped"] {
+    background: repeating-linear-gradient(135deg, #8b8b8b 0 2px, #0f0f0f 2px 4px);
+}
+
+/* * "custom" = live hex fill (inline) with a white/gray ring; the resolver falls back to
+     black when the hex is empty or invalid. */
+.yt-tweaks-segopt-swatch[data-swatch="custom"] {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+/* * Disabled groups dim the whole pill; keep the swatch in step with the label. */
+.yt-tweaks-segopt input:disabled + .yt-tweaks-segopt-label .yt-tweaks-segopt-swatch {
+    opacity: 0.45;
+}
+
+.yt-tweaks-segopt-suffix {
+    color: inherit;
+    font-weight: 400;
+    /* * 0.8 keeps the 12px suffix at ~5:1 on the track (0.62 dropped below AA). */
+    opacity: 0.8;
+    white-space: nowrap;
+}
+
+.yt-tweaks-segopt input:not(:disabled):not(:checked) + .yt-tweaks-segopt-label:hover {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-segopt input:checked + .yt-tweaks-segopt-label {
+    background: var(--yt-tweaks-state-selected);
+    box-shadow: inset 0 0 0 1px var(--yt-tweaks-state-border);
+    color: var(--yt-tweaks-selected-text);
+    font-weight: 600;
+}
+
+/* ! Pressed must out-specify :hover (0,3,2) — hence :not(:checked) again here. */
+.yt-tweaks-segopt input:not(:disabled):not(:checked) + .yt-tweaks-segopt-label:active {
+    background: var(--yt-tweaks-state-pressed);
+}
+
+.yt-tweaks-segopt input:checked + .yt-tweaks-segopt-label:active {
+    background: var(--yt-tweaks-state-pressed);
+}
+
+.yt-tweaks-segopt input:focus-visible + .yt-tweaks-segopt-label {
+    outline: 2px solid var(--yt-tweaks-focus);
+    /* * Ring hugs the pill: the scrollport clips at the track's 3px padding box. */
+    outline-offset: 0;
+}
+
+/* * One dim level only: the section body already dims off/dependency-disabled groups. */
+.yt-tweaks-segopt input:disabled + .yt-tweaks-segopt-label {
+    color: var(--yt-tweaks-text-3);
+    cursor: default;
+}
+
+/* * Arrow pair inside the border. Only rendered while the track overflows; the 3px inline
+     margin keeps the buttons and their focus ring off the rounded border. */
+.yt-tweaks-segarrow {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 26px;
+    margin-block: 3px;
     padding: 0;
     border: 0;
-    margin: 0;
+    border-radius: 6px;
     background: transparent;
-    font: inherit;
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-segarrow:first-child {
+    margin-inline: 3px 0;
+}
+
+.yt-tweaks-segarrow:last-child {
+    margin-inline: 0 3px;
+}
+
+.yt-tweaks-segarrow:hover:not(:disabled) {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-segarrow:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 0;
+}
+
+.yt-tweaks-segarrow:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Stepper (segmented material, own field row)
+   ───────────────────────────────────────────────────────────────────── */
+/* * Material parity with .yt-tweaks-segfield (design-contracts.md): 1 px border, 9 px radius,
+     --yt-tweaks-sidebar surface, 3 px gutter and 40 px cells, so a stepper row and a
+     segmented row share one 48 px control height. The width is capped — a stepper is a
+     control, not a three-option choice list. */
+.yt-tweaks-stepper {
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+    width: 100%;
+    max-width: 280px;
+    padding: 3px;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 9px;
+    background: var(--yt-tweaks-sidebar);
+}
+
+/* * Step cells reuse the segmented option states: hover 10 %, pressed 20 %, muted text
+     when disabled (at min/max or dependency-disabled). */
+.yt-tweaks-step-btn {
+    display: grid;
+    flex: 0 0 40px;
+    place-items: center;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-step-btn:hover:not(:disabled) {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-step-btn:active:not(:disabled) {
+    background: var(--yt-tweaks-state-pressed);
+}
+
+.yt-tweaks-step-btn:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 0;
+}
+
+.yt-tweaks-step-btn:disabled {
+    color: var(--yt-tweaks-text-3);
+    cursor: default;
+}
+
+/* * The value cell is the "checked option": it carries the segmented selected layer
+     permanently, because the stored value IS the current selection. Focus lives on the
+     whole cell (:focus-within), not on the 5ch input — the ring spans the input area. */
+.yt-tweaks-stepper-val {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--yt-tweaks-state-selected);
+    box-shadow: inset 0 0 0 1px var(--yt-tweaks-state-border);
+    color: var(--yt-tweaks-selected-text);
+    font-size: var(--yt-tweaks-fs-field);
+    font-weight: 600;
+    cursor: text;
+}
+
+/* * Ring hugs the cell inside the track's 3 px gutter, exactly like a focused pill. */
+.yt-tweaks-stepper-val:focus-within {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 0;
+}
+
+.yt-tweaks-stepper-num {
+    width: 5ch;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+/* * The value cell draws the ring; the input must not add the panel-wide :focus-visible
+     outline inside it (equal specificity, later in source — this rule wins). */
+.yt-tweaks-stepper-num:focus-visible {
+    outline: none;
+}
+
+/* * Unit cell: decorative suffix where only one unit makes sense (no hover, no focus,
+     cursor stays default); the four rem spacing fields turn it into a toggle button
+     (rem ↔ px) and only the button gets the interactive states. */
+.yt-tweaks-stepper-unit {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    cursor: default;
+}
+
+button.yt-tweaks-stepper-unit {
+    cursor: pointer;
+}
+
+button.yt-tweaks-stepper-unit:hover:not(:disabled) {
+    background: var(--yt-tweaks-state-hover);
+    color: var(--yt-tweaks-text);
+}
+
+button.yt-tweaks-stepper-unit:active:not(:disabled) {
+    background: var(--yt-tweaks-state-pressed);
+}
+
+button.yt-tweaks-stepper-unit:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 0;
+}
+
+button.yt-tweaks-stepper-unit:disabled {
+    color: var(--yt-tweaks-text-3);
+    cursor: default;
+}
+
+/* * One dim level only: the section body already dims dependency-disabled fields. */
+.yt-tweaks-stepper.disabled .yt-tweaks-stepper-val {
+    color: var(--yt-tweaks-text-3);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Text input
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-input {
+    width: 100%;
+    max-width: 240px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--yt-tweaks-border);
+    border-radius: 6px;
+    background: var(--yt-tweaks-elevated);
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-field);
+}
+
+.yt-tweaks-input:hover {
+    border-color: var(--yt-tweaks-border-strong);
+}
+
+.yt-tweaks-input[aria-invalid="true"] {
+    border-color: var(--yt-tweaks-danger);
+}
+
+.yt-tweaks-input:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Slider
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-slider {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.yt-tweaks-slider-input {
+    flex: 1;
+    min-width: 0;
+    height: 20px;
+    margin: 0;
+    appearance: none;
+    background: transparent;
+}
+
+.yt-tweaks-slider-input::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--yt-tweaks-state-on) 0 var(--pct, 0%), #3f3f3f var(--pct, 0%) 100%);
+}
+
+.yt-tweaks-slider-input::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: #3f3f3f;
+}
+
+.yt-tweaks-slider-input::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--yt-tweaks-state-on);
+}
+
+.yt-tweaks-slider-input::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
     appearance: none;
 }
-.yt-tweaks-rh:focus-visible {
-    outline: 2px solid #44aaff;
-    outline-offset: -2px;
+
+.yt-tweaks-slider-input::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
-.yt-tweaks-rh.n {
-    top: -3px;
-    left: 12px;
-    right: 12px;
-    height: 6px;
-    cursor: ns-resize;
+
+.yt-tweaks-slider-input:focus-visible {
+    outline: 2px solid var(--yt-tweaks-focus);
+    outline-offset: 4px;
+    border-radius: 999px;
 }
-.yt-tweaks-rh.s {
-    bottom: -3px;
-    left: 12px;
-    right: 12px;
-    height: 6px;
-    cursor: ns-resize;
+
+.yt-tweaks-slider-input:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
-.yt-tweaks-rh.e {
-    right: -3px;
-    top: 12px;
-    bottom: 12px;
-    width: 6px;
-    cursor: ew-resize;
+
+.yt-tweaks-slider-val {
+    flex: 0 0 auto;
+    min-width: 52px;
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-meta);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
 }
-.yt-tweaks-rh.w {
-    left: -3px;
-    top: 12px;
-    bottom: 12px;
-    width: 6px;
-    cursor: ew-resize;
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Buttons
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-meta);
 }
-.yt-tweaks-rh.ne {
-    top: -3px;
-    right: -3px;
-    width: 12px;
-    height: 12px;
-    cursor: nesw-resize;
+
+.yt-tweaks-btn:hover {
+    border-color: var(--yt-tweaks-state-border);
+    background: var(--yt-tweaks-state-hover);
 }
-.yt-tweaks-rh.nw {
-    top: -3px;
-    left: -3px;
-    width: 12px;
-    height: 12px;
-    cursor: nwse-resize;
+
+.yt-tweaks-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
-.yt-tweaks-rh.se {
-    bottom: -3px;
-    right: -3px;
-    width: 12px;
-    height: 12px;
-    cursor: nwse-resize;
+
+.yt-tweaks-btn--primary {
+    border-color: var(--yt-tweaks-red-strong);
+    background: var(--yt-tweaks-red-strong);
+    color: #fff;
 }
-.yt-tweaks-rh.sw {
-    bottom: -3px;
-    left: -3px;
-    width: 12px;
-    height: 12px;
-    cursor: nesw-resize;
+
+.yt-tweaks-btn--primary:hover {
+    border-color: #b80000;
+    background: #b80000;
+}
+
+.yt-tweaks-btn--danger {
+    border-color: rgba(255, 91, 91, 0.45);
+    background: transparent;
+    color: var(--yt-tweaks-danger);
+}
+
+.yt-tweaks-btn--danger:hover {
+    border-color: var(--yt-tweaks-danger);
+    background: rgba(255, 91, 91, 0.12);
+}
+
+.yt-tweaks-btn--sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: var(--yt-tweaks-fs-meta);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Status bar
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-statusbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 44px;
+    /* * Extra right padding reserves the corner grip (see ::after) so the version pill
+         never overlaps the resize affordance. */
+    padding: 0 18px 0 12px;
+    background: var(--yt-tweaks-sidebar);
+    border-top: 1px solid var(--yt-tweaks-border-soft);
+    /* * Bottom corner radii because the panel no longer clips (resize handles). */
+    border-radius: 0 0 11px 11px;
+}
+
+/* * Visible resize affordance: three 45° strokes in the bottom-right corner. The
+     actual hit area is the transparent .yt-tweaks-rh.se button outside the border,
+     so the grip is decorative and never steals pointer events. Neutral white-alpha —
+     red stays reserved for focus (design-contracts.md). */
+.yt-tweaks-statusbar::after {
+    content: "";
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    width: 10px;
+    height: 10px;
+    background:
+        linear-gradient(135deg, transparent 0 84%, currentColor 84% 93%, transparent 93%),
+        linear-gradient(135deg, transparent 0 62%, currentColor 62% 71%, transparent 71%),
+        linear-gradient(135deg, transparent 0 40%, currentColor 40% 49%, transparent 49%);
+    color: rgba(255, 255, 255, 0.26);
+    pointer-events: none;
+    transition: color 120ms ease-out;
+}
+
+.yt-tweaks-panel:has(.yt-tweaks-rh.se:hover) .yt-tweaks-statusbar::after,
+.yt-tweaks-panel:has(.yt-tweaks-rh.se:focus-visible) .yt-tweaks-statusbar::after {
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.yt-tweaks-status-ready {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 4px;
+    color: var(--yt-tweaks-text-3);
+    white-space: nowrap;
+}
+
+.yt-tweaks-status-dot {
+    color: var(--yt-tweaks-ok);
+    font-size: 10px;
+    line-height: 1;
+}
+
+.yt-tweaks-status-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-status-state.is-paused {
+    color: var(--yt-tweaks-dirty);
+}
+
+.yt-tweaks-status-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yt-tweaks-status-conflict {
+    flex: 0 0 auto;
+    color: var(--yt-tweaks-dirty);
+    white-space: nowrap;
+}
+
+/* * Footer rows are left-aligned; only the corner grip (statusbar::after) stays bottom-right. */
+.yt-tweaks-footnav {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 2px;
+}
+
+.yt-tweaks-util-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--yt-tweaks-text);
+    text-align: left;
+    transition:
+        background-color 140ms ease-out,
+        color 140ms ease-out;
+}
+
+.yt-tweaks-util-row:hover:not(:disabled) {
+    background: var(--yt-tweaks-state-hover);
+}
+
+.yt-tweaks-util-row:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.yt-tweaks-util-row.is-active {
+    background: var(--yt-tweaks-state-selected);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-util-row.is-active .yt-tweaks-util-icon {
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-util-row.is-active:hover {
+    background: var(--yt-tweaks-state-pressed);
+}
+
+.yt-tweaks-util-row:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--yt-tweaks-focus);
+}
+
+/* * Reload feedback: one autorenew turn plus the hover layer while the reload runs.
+     600 ms matches REFRESH_FEEDBACK_MS in App.svelte (design-contracts.md). */
+.yt-tweaks-util-row.is-refreshing {
+    background: var(--yt-tweaks-state-hover);
+}
+
+.yt-tweaks-util-row.is-refreshing .yt-tweaks-util-icon {
+    animation: yt-tweaks-refresh-spin 600ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes yt-tweaks-refresh-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.yt-tweaks-util-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    color: var(--yt-tweaks-text-2);
+}
+
+.yt-tweaks-util-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--yt-tweaks-fs-meta);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.yt-tweaks-util-row--danger .yt-tweaks-util-name,
+.yt-tweaks-util-row--danger .yt-tweaks-util-icon {
+    color: var(--yt-tweaks-danger-col);
+}
+
+.yt-tweaks-statusbar--confirm {
+    gap: 8px;
+    padding: 0 18px 0 12px;
+    background: var(--yt-tweaks-red-row);
+    border-top-color: rgba(255, 91, 91, 0.3);
+}
+
+.yt-tweaks-status-confirm-text {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--yt-tweaks-text-2);
+    font-size: var(--yt-tweaks-fs-meta);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.yt-tweaks-statusbar--confirm .yt-tweaks-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.yt-tweaks-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: var(--yt-tweaks-fs-micro);
+    font-weight: 600;
+}
+
+.yt-tweaks-pill--sm {
+    flex: 0 0 auto;
+    height: 18px;
+    padding: 0 7px;
+    color: var(--yt-tweaks-text-2);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.yt-tweaks-util-row.is-active .yt-tweaks-pill--sm {
+    color: var(--yt-tweaks-text);
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Toast
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 56px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(420px, calc(100% - 32px));
+    padding: 8px 14px;
+    border: 1px solid var(--yt-tweaks-border-soft);
+    border-radius: 8px;
+    background: var(--yt-tweaks-elevated);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    color: var(--yt-tweaks-text);
+    font-size: var(--yt-tweaks-fs-meta);
+    opacity: 0;
+    transform: translate(-50%, 8px);
+    animation: yt-tweaks-toast-in 160ms ease-out forwards;
+}
+
+@keyframes yt-tweaks-toast-in {
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
+.yt-tweaks-toast-msg {
+    min-width: 0;
+}
+
+.yt-tweaks-toast-action {
+    flex: 0 0 auto;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--yt-tweaks-link);
+    font-size: var(--yt-tweaks-fs-meta);
+    font-weight: 600;
+}
+
+.yt-tweaks-toast-action:hover {
+    text-decoration: underline;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Scrollbars
+   ───────────────────────────────────────────────────────────────────── */
+.yt-tweaks-content,
+.yt-tweaks-palette-results {
+    scrollbar-width: thin;
+    scrollbar-color: #3a3a3a transparent;
+}
+
+.yt-tweaks-content::-webkit-scrollbar,
+.yt-tweaks-palette-results::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.yt-tweaks-content::-webkit-scrollbar-thumb,
+.yt-tweaks-palette-results::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: #3a3a3a;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Container queries — thresholds at panel width
+   ───────────────────────────────────────────────────────────────────── */
+@container (max-width: 599px) {
+    .yt-tweaks-header-status .yt-tweaks-status-ready {
+        display: none;
+    }
+
+    .yt-tweaks-statusbar {
+        flex: 0 0 auto;
+        flex-wrap: wrap;
+        min-height: 44px;
+        height: auto;
+        padding: 5px 18px 5px 12px;
+        row-gap: 4px;
+    }
+
+    .yt-tweaks-footnav {
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        row-gap: 2px;
+    }
+
+    .yt-tweaks-statusbar .yt-tweaks-util-row {
+        padding: 0 7px;
+    }
+
+    .yt-tweaks-statusbar--confirm {
+        padding: 5px 18px 5px 12px;
+    }
+}
+
+@container (max-width: 359px) {
+    .yt-tweaks-header .yt-tweaks-title {
+        display: none;
+    }
+}
+
+@container (max-width: 419px) {
+    .yt-tweaks-header {
+        gap: 4px;
+        padding: 0 4px 0 8px;
+    }
+
+    .yt-tweaks-section-reset {
+        width: 26px;
+        padding: 0;
+        justify-content: center;
+    }
+
+    .yt-tweaks-section-reset span {
+        display: none;
+    }
+
+    .yt-tweaks-field {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "label"
+            "desc"
+            "control";
+        row-gap: 4px;
+    }
+
+    .yt-tweaks-field-control {
+        justify-content: flex-start;
+    }
+
+    .yt-tweaks-stepper,
+    .yt-tweaks-input,
+    .yt-tweaks-slider {
+        width: 100%;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Reduced motion
+   ───────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .yt-tweaks-panel *,
+    .yt-tweaks-panel *::before,
+    .yt-tweaks-panel *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+    }
 }

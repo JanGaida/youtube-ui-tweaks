@@ -7,5 +7,15 @@
         "outDir": ".tsbuild-node",
         "tsBuildInfoFile": ".tsbuild-node/tsconfig.node.tsbuildinfo"
     },
-    "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "e2e/**/*.ts"]
+    "include": [
+        "vite.config.ts",
+        "vitest.config.ts",
+        "playwright.config.ts",
+        "e2e/**/*.ts",
+        "src/lib/gui/i18n-translations.ts"
+    ],
+    // * The screenshot spec AND its config live under `e2e/screenshots`; both are typed via
+    //   `tsconfig.json` (noEmit) so this composite project does not emit copies of the app
+    //   sources into .tsbuild-node.
+    "exclude": ["e2e/screenshots"]
 }

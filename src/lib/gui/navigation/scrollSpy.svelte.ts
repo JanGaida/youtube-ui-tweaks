@@ -1,148 +1,149 @@
-import { onDestroy } from "svelte";
-
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: Scroll-Spy — highlights the active section based on scroll position
+// MARK: Scroll-Spy — scroll-driven active-section tracking
 // ─────────────────────────────────────────────────────────────────────────────
-// * IntersectionObserver-based: observes all `[data-section]` elements within a
-//   scroll container. The topmost intersecting section (within the active band,
-//   defined by rootMargin) becomes `activeSectionId`.
-// * ! Must be called from an `$effect` (NOT onMount) — the container + sections are
-//   already in the DOM when the effect runs. setup() is called directly, not via
-//   onMount (which would never fire since the component is already mounted).
-// * `setActive(id)` allows manual override (e.g. on section-button click or
-//   category switch) for immediate indicator feedback. While the override is
-//   active, the observer suppresses updates to intermediate sections the
-//   smooth-scroll passes through — it only "locks in" once the target section
-//   becomes the topmost intersecting, preventing indicator flicker.
+// * Scans the section cards on every (rAF-throttled) scroll and activates the LAST card
+//   whose top edge is above the sticky catbar bottom + 8px.
+// * End of scroll is an explicit case: when the content cannot scroll further, the last
+//   section wins — short trailing sections never reach the top threshold on their own.
+// * `setActive(id)` locks the spy while a programmatic smooth scroll runs. The lock is
+//   released by `scrollend` (event-driven, no timing guess) or by any user input.
+// * ! Called from an `$effect` — the container + sections are already in the DOM.
 
-/** Return handle from `createScrollSpy` — exposes the reactive active section id + cleanup. */
+/** Return handle from `createScrollSpy` — exposes the lock + cleanup. */
 export interface ScrollSpy {
-    /** Reactive id of the section currently in the active band, or null if none. */
-    readonly activeSectionId: string | null;
-    /** Manually sets the active section id (overrides scroll-spy until the target lands). */
+    /** Locks the spy on `id` until the smooth scroll settles. */
     setActive: (id: string) => void;
-    /**
-     * Syncs the active section from the current scroll position WITHOUT setting an override.
-     * Unlike `setActive`, this doesn't block observer updates — it immediately reads which
-     * section is topmost and sets it as active. Used on category switch / mount when the
-     * scroll position may be restored (non-zero) and forcing section[0] would be wrong.
-     */
+    /** Syncs from the current scroll position without locking. Used on mount/restore. */
     syncFromScroll: () => void;
-    /** Disconnects the observer and releases resources. Call on destroy. */
+    /** Disconnects listeners and releases resources. Call on destroy. */
     destroy: () => void;
 }
 
+/** Fallback lock window for browsers without the `scrollend` event. */
+const LOCK_FALLBACK_MS = 1500;
+/** Sub-pixel tolerance for "the scroller is at its very end". */
+const BOTTOM_EPSILON = 2;
+/** Content that fits the viewport is never "at the end". */
+const MIN_SCROLLABLE_PX = 4;
+
 /**
- * Creates a scroll-spy that tracks which section is visible within a scroll container.
- *
- * Uses an IntersectionObserver with `rootMargin: "0px 0px -70% 0px"` so the top ~30%
- * band of the viewport (relative to the scroll container) counts as "active" — this
- * avoids flapping when multiple sections are partially visible.
- *
- * ! Called from an `$effect` — `setup()` runs immediately (container is in DOM).
- *   `destroy()` is registered via `onDestroy` for component teardown.
+ * Creates the scroll-spy for a category scroll container.
  *
  * @param containerEl - The scroll container element (the `.yt-tweaks-content` div).
  * @param sectionIds  - The section ids to observe (must match `data-section` attrs).
- * @returns A ScrollSpy handle with reactive `activeSectionId`, `setActive`, + `destroy()`.
+ * @param onActive    - Receives the active section id; the caller owns the state.
  */
-export function createScrollSpy(containerEl: HTMLElement, sectionIds: string[]): ScrollSpy {
-    let activeSectionId = $state<string | null>(sectionIds[0] ?? null);
-    let observer: IntersectionObserver | null = null;
-    let scrollRaf: number | null = null;
-    // * Latest entries — rAF reads these, not the stale closure entries (fixes:
-    //   during smooth-scroll multiple observer callbacks fire, the debounce must
-    //   use the LATEST entries, not drop them).
-    let pendingEntries: IntersectionObserverEntry[] = [];
-    // * Manual override: when user clicks a section button or switches category,
-    //   setActive(id) sets this. The observer then suppresses updates to
-    //   intermediate sections until the TARGET (overrideId) is the topmost
-    //   intersecting — then it clears the override and takes over. Prevents the
-    //   indicator from flickering through every section the smooth-scroll passes.
-    let overrideId: string | null = null;
+export function createScrollSpy(
+    containerEl: HTMLElement,
+    sectionIds: string[],
+    onActive: (id: string) => void,
+): ScrollSpy {
+    let raf: number | null = null;
+    let locked = false;
+    let lockTimer: ReturnType<typeof setTimeout> | null = null;
+    const hasScrollEnd = "onscrollend" in window;
 
-    function processEntries(): void {
-        scrollRaf = null;
-        const visible = pendingEntries.filter((e) => e.isIntersecting);
-        if (visible.length === 0) return;
-        visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        const topId = visible[0].target.getAttribute("data-section");
-        if (!topId) return;
-        if (overrideId !== null) {
-            // * Suppress intermediate sections — only lock in when the override
-            //   target is the topmost intersecting.
-            if (topId === overrideId) overrideId = null;
-            else return;
-        }
-        activeSectionId = topId;
+    function cards(): HTMLElement[] {
+        return sectionIds
+            .map((id) => containerEl.querySelector<HTMLElement>(`[data-section="${id}"]`))
+            .filter((el): el is HTMLElement => Boolean(el));
     }
 
-    function setup(): void {
-        if (!containerEl) return;
-        observer?.disconnect();
-        observer = new IntersectionObserver(
-            (entries) => {
-                pendingEntries = entries;
-                if (scrollRaf !== null) return;
-                scrollRaf = requestAnimationFrame(processEntries);
-            },
-            {
-                root: containerEl,
-                // * Top ~30% band counts as active (0% top margin, 70% bottom margin).
-                rootMargin: "0px 0px -70% 0px",
-                threshold: 0,
-            },
-        );
-        for (const id of sectionIds) {
-            const el = containerEl.querySelector(`[data-section="${id}"]`);
-            if (el) observer.observe(el);
+    function emit(id: string): void {
+        onActive(id);
+    }
+
+    function clearLockTimer(): void {
+        if (lockTimer !== null) {
+            clearTimeout(lockTimer);
+            lockTimer = null;
         }
+    }
+
+    function lastSectionId(): string | null {
+        for (let index = sectionIds.length - 1; index >= 0; index -= 1) {
+            const id = sectionIds[index];
+            if (id && containerEl.querySelector(`[data-section="${id}"]`)) return id;
+        }
+        return null;
+    }
+
+    function scan(): void {
+        const list = cards();
+        if (list.length === 0) return;
+        const scroller = containerEl;
+        const scrollableY = scroller.scrollHeight - scroller.clientHeight > MIN_SCROLLABLE_PX;
+        // * Bottom edge: the trailing section may be shorter than the threshold band.
+        if (scrollableY && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_EPSILON) {
+            const last = lastSectionId();
+            if (last) emit(last);
+            return;
+        }
+        const bar = containerEl.querySelector<HTMLElement>(".yt-tweaks-catbar");
+        const barHeight = bar?.getBoundingClientRect().height ?? 0;
+        const limit = containerEl.getBoundingClientRect().top + barHeight + 8;
+        let current = list[0];
+        for (const card of list) {
+            if (card.getBoundingClientRect().top <= limit + 1) current = card;
+        }
+        const id = current.getAttribute("data-section");
+        if (id) emit(id);
+    }
+
+    function update(): void {
+        if (raf !== null) return;
+        raf = requestAnimationFrame(() => {
+            raf = null;
+            if (locked) return;
+            scan();
+        });
+    }
+
+    function release(): void {
+        locked = false;
+        clearLockTimer();
+        scan();
     }
 
     function setActive(id: string): void {
-        // * Immediate indicator feedback on click/category-switch. The observer
-        //   suppresses intermediate updates until the target lands in the active band.
-        overrideId = id;
-        activeSectionId = id;
+        emit(id);
+        locked = true;
+        clearLockTimer();
+        if (!hasScrollEnd) {
+            lockTimer = setTimeout(release, LOCK_FALLBACK_MS);
+        }
     }
 
     function syncFromScroll(): void {
-        // * Read which section is currently topmost from the live scroll position — no override.
-        //   Used on mount/category-switch when the scroll position may be restored (non-zero),
-        //   where forcing setActive(sections[0]) would set an override that never resolves
-        //   (section[0] never becomes topmost) and block all observer updates.
-        if (!containerEl) return;
-        const containerRect = containerEl.getBoundingClientRect();
-        const activeBandBottom = containerRect.top + containerRect.height * 0.3;
-        let topId: string | null = null;
-        for (const id of sectionIds) {
-            const el = containerEl.querySelector(`[data-section="${id}"]`) as HTMLElement | null;
-            if (!el) continue;
-            const elTop = el.getBoundingClientRect().top;
-            if (elTop <= activeBandBottom) topId = id;
-            else break;
-        }
-        if (topId) activeSectionId = topId;
+        locked = false;
+        clearLockTimer();
+        scan();
     }
 
     function destroy(): void {
-        if (scrollRaf !== null) {
-            cancelAnimationFrame(scrollRaf);
-            scrollRaf = null;
+        if (raf !== null) {
+            cancelAnimationFrame(raf);
+            raf = null;
         }
-        observer?.disconnect();
-        observer = null;
+        clearLockTimer();
+        containerEl.removeEventListener("scroll", update);
+        containerEl.removeEventListener("wheel", release);
+        containerEl.removeEventListener("touchstart", release);
+        containerEl.removeEventListener("pointerdown", release);
+        containerEl.removeEventListener("keydown", release);
+        containerEl.removeEventListener("scrollend", release);
     }
 
-    // * Call setup() directly (not via onMount — invoked from an $effect,
-    //   the component is already mounted, the DOM is ready).
-    setup();
-    onDestroy(destroy);
+    containerEl.addEventListener("scroll", update, { passive: true });
+    containerEl.addEventListener("wheel", release, { passive: true });
+    containerEl.addEventListener("touchstart", release, { passive: true });
+    containerEl.addEventListener("pointerdown", release, { passive: true });
+    containerEl.addEventListener("keydown", release);
+    if (hasScrollEnd) {
+        containerEl.addEventListener("scrollend", release, { passive: true });
+    }
 
     return {
-        get activeSectionId() {
-            return activeSectionId;
-        },
         setActive,
         syncFromScroll,
         destroy,

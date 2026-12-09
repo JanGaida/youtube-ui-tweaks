@@ -1,5 +1,6 @@
 import type { TextShortenSettings } from "../settings";
 import { VIEWS_MARKER, DATE_MARKER } from "../text";
+import { normalizeEm } from "../css-safety";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: meta-icons — eye (views) + clock (date) ::before icons (marker-driven CSS)
@@ -19,10 +20,10 @@ import { VIEWS_MARKER, DATE_MARKER } from "../text";
 //   `data-yt-tweaks-date` ONLY on actually-matched texts. The CSS selects those markers —
 //   it cannot miss or over-match, regardless of YT's row structure du jour.
 //
-// * Native leading icon replacement (D3): YouTube renders its own leading icon in the
-//   views row on some surfaces (watch sidebar: .ytContentMetadataViewModelLeadingIcon with a
-//   play SVG). When our views icon is active, the native icon is hidden (displaced) so the
-//   two never stack.
+// * Views icon policy (three states): "standard" leaves YouTube's own leading icon alone,
+//   "auge" renders the custom eye and displaces the native icon, "hidden" suppresses the
+//   native icon without rendering one. The native icon (play SVG) appears in the views row
+//   on some surfaces (watch sidebar: .ytContentMetadataViewModelLeadingIcon).
 
 // ─── Tunable constants (POC-verified alignment — adjust here, not in the rules) ───
 
@@ -30,6 +31,9 @@ import { VIEWS_MARKER, DATE_MARKER } from "../text";
 export const ICON_GAP_EM = 0.25;
 /** Vertical alignment correction against the text baseline (em). */
 export const ICON_BASELINE_SHIFT_EM = 0.12;
+
+/** Suppresses YouTube's native leading icon in the views row (play SVG on some surfaces). */
+const NATIVE_LEADING_ICON_HIDE = ".ytContentMetadataViewModelLeadingIcon { display: none !important; }";
 
 // ─── SVG paths (Material Symbols: visibility + schedule, 24×24 viewBox) ───
 
@@ -48,13 +52,15 @@ function svgDataUri(path: string): string {
 }
 
 /** Shared ::before box declarations — mask sized via the configured em, tinted currentColor. */
-function iconBox(dataUri: string, sizeEm: number): string {
+function iconBox(dataUri: string, sizeEm: unknown): string {
+    // * CSS boundary: a hand-edited `sizeEm` must never emit e.g. `NaNem`/`-1em`.
+    const size = normalizeEm(sizeEm);
     return [
         'content: "" !important',
         "display: inline-block !important",
         "vertical-align: baseline !important",
-        `width: ${sizeEm}em !important`,
-        `height: ${sizeEm}em !important`,
+        `width: ${size}em !important`,
+        `height: ${size}em !important`,
         `margin-right: ${ICON_GAP_EM}em !important`,
         `transform: translateY(${ICON_BASELINE_SHIFT_EM}em) !important`,
         "flex-shrink: 0 !important",
@@ -73,21 +79,27 @@ function iconBox(dataUri: string, sizeEm: number): string {
 /**
  * Builds the meta-icon CSS rules from the text-shorten slice.
  *
- * Emits nothing unless the respective gate (shortenViews/shortenDate + icon flag) is on.
+ * Emits nothing unless the respective gate (views.decimals/shortenDate) is on and the
+ * configured mode renders a rule.
  *
- * @param slice - The textShorten settings slice.
+ * @param slice   - The textShorten settings slice.
+ * @param enabled - False disables the whole views/date zone (design-contracts.md).
  * @returns CSS rule strings.
  */
-export function metaIconsCss(slice: unknown): string[] {
+export function metaIconsCss(slice: unknown, enabled = true): string[] {
+    if (!enabled) return [];
     const s = slice as TextShortenSettings;
     const rules: string[] = [];
 
-    // * Views icon (eye) — ONLY on texts the text pass classified as views (marker attribute).
-    if (s.shortenViews && s.icons.viewsIcon) {
+    // * Views icon — ONLY on texts the text pass classified as views (marker attribute).
+    //   "standard" emits nothing (YouTube's own icon stays), "auge" renders the eye and
+    //   displaces the native icon, "hidden" only suppresses the native icon.
+    const viewsShorteningOn = s.views.decimals >= 0;
+    if (viewsShorteningOn && s.icons.viewsIcon === "auge") {
         rules.push(`[${VIEWS_MARKER}]::before { ${iconBox(svgDataUri(EYE_SVG_PATH), s.icons.sizeEm)}; }`);
-        // * D3 displacement: hide YouTube's native leading icon (play SVG) so the
-        //   two icons never stack.
-        rules.push(`.ytContentMetadataViewModelLeadingIcon { display: none !important; }`);
+        rules.push(NATIVE_LEADING_ICON_HIDE);
+    } else if (viewsShorteningOn && s.icons.viewsIcon === "hidden") {
+        rules.push(NATIVE_LEADING_ICON_HIDE);
     }
 
     // * Date icon (clock) — ONLY on texts the text pass classified as date (marker attribute).

@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from "vitest";
-import { runMetaSplit, restoreMetaSplit, ROWBREAK_CLASS } from "../meta-split";
-import { processAutoSyncBadge, restoreAutoSyncBadge } from "../badge";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+    MEASURE_CLASS,
+    ROWBREAK_CLASS,
+    ROW_MARKER,
+    runMetaSplit,
+    restoreMetaSplit,
+    shouldSplitContent,
+} from "../meta-split";
 import { resetRegistry, getFeatures } from "../registry";
 import { registerAllFeatures } from "../features/index";
 import { DEFAULT_SETTINGS, type Settings, type StylingSettings } from "../settings";
 
 /**
- * Tests for the meta-split break-element pass (metaLayout:"split", analysis 2026-10-24):
- * channel names in line 1, views+date in a dedicated line 2.
+ * Tests for the meta-line pass (analysis 2026-10-24, adaptive mode 2026-11-18):
  *
- * - Anchor: structural leading icon primary, views marker fallback (grid-styling runs
- *   before text-shorten — markers may not exist on the first pass).
- * - Idempotent per row; badge wrap rows and anchor-less rows untouched.
- * - Restore removes all break elements.
- * - auto-sync-badge interplay: integrated-start clones land AFTER the break (line 2),
- *   mixed layout keeps them at the row start.
+ * - `split`: ALWAYS inserts one break before the views unit (channel names line 1,
+ *   views+date line 2). Anchor: structural leading icon primary, views marker fallback
+ *   (grid-styling runs before text-shorten — markers may not exist on the first pass).
+ * - `mixed`: measured adaptive single line — break only when the row's single-line content
+ *   width exceeds the available content box. Fits → clean one-line row (no break, no marker).
+ * - Idempotent per row (mutations only on decision changes); badge rows, anchor-less rows and
+ *   unrendered rows are skipped; restore removes breaks AND row markers.
  */
 
 /** Live-structure metadata row (Fall 1, 2026-10-24): single channel, " " delimiters. */
@@ -48,11 +54,19 @@ const ROW_FALL2 = `
     </div>
 </div>`;
 
-/** Split settings: styling enabled + metaLayout split (base for all pass tests). */
+/** Split settings: styling enabled + metaLayout split. */
 function splitSettings(): Settings {
     const s = structuredClone(DEFAULT_SETTINGS);
     s.styling.enabled = true;
     s.styling.metaLayout = "split";
+    return s;
+}
+
+/** Adaptive settings: styling enabled + metaLayout mixed. */
+function mixedSettings(): Settings {
+    const s = structuredClone(DEFAULT_SETTINGS);
+    s.styling.enabled = true;
+    s.styling.metaLayout = "mixed";
     return s;
 }
 
@@ -64,7 +78,41 @@ function mount(snippet: string): { host: HTMLElement; row: HTMLElement } {
     return { host, row: host.querySelector<HTMLElement>(".ytContentMetadataViewModelMetadataRow")! };
 }
 
-describe("meta-split run pass", () => {
+/**
+ * Stubs real layout geometry in jsdom (which has no layout engine).
+ *
+ * `available` is the row's rect width; `content` is returned once MEASURE_CLASS is present —
+ * mirroring the nowrap/max-content measurement state.
+ */
+function stubGeometry(row: HTMLElement, available: number, content: number): void {
+    row.getBoundingClientRect = () => {
+        const measured = row.classList.contains(MEASURE_CLASS);
+        const width = measured ? content : available;
+        return {
+            width,
+            height: 20,
+            top: 0,
+            left: 0,
+            right: width,
+            bottom: 20,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        } as DOMRect;
+    };
+}
+
+/** True when the row currently carries the split marker. */
+function isMarked(row: HTMLElement): boolean {
+    return row.hasAttribute(ROW_MARKER);
+}
+
+afterEach(() => {
+    restoreMetaSplit();
+    document.body.innerHTML = "";
+});
+
+describe("meta-split run pass — split mode (always two lines)", () => {
     it("inserts exactly ONE break before the leading icon (Fall 1 structure)", () => {
         const { host, row } = mount(ROW_FALL1);
         runMetaSplit(splitSettings());
@@ -75,6 +123,7 @@ describe("meta-split run pass", () => {
         expect(brk.previousElementSibling!.classList).toContain("ytContentMetadataViewModelDelimiter");
         expect(brk.nextElementSibling!.classList).toContain("ytContentMetadataViewModelLeadingIcon");
         expect(brk.getAttribute("aria-hidden")).toBe("true");
+        expect(isMarked(row)).toBe(true);
         host.remove();
     });
 
@@ -106,6 +155,7 @@ describe("meta-split run pass", () => {
         row.querySelector("[data-yt-tweaks-views]")!.removeAttribute("data-yt-tweaks-views");
         runMetaSplit(splitSettings());
         expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(row)).toBe(false);
         host.remove();
     });
 
@@ -118,145 +168,166 @@ describe("meta-split run pass", () => {
         host.remove();
     });
 
-    it("skips badge wrap rows (their own metadata row)", () => {
+    it("skips badge rows (their own metadata row)", () => {
         const { host } = mount(ROW_FALL1);
         const wrap = document.createElement("div");
-        wrap.className = "ytContentMetadataViewModelMetadataRow ytContentMetadataViewModelMetadataRowMetadataRowWrap";
-        wrap.innerHTML = `<span class="ytIconWrapperHost ytContentMetadataViewModelLeadingIcon"></span><span>Kanal</span>`;
+        wrap.className = "ytContentMetadataViewModelMetadataRow ytContentMetadataViewModelMetadataRowWrap";
+        // * Badge host is the stable discriminator; the `…RowWrap` suffix changed in 2026-11.
+        wrap.innerHTML = `<div class="ytContentMetadataViewModelBadge"></div><span class="ytIconWrapperHost ytContentMetadataViewModelLeadingIcon"></span><span>Kanal</span>`;
         host.querySelector(".ytLockupMetadataViewModelMetadata")!.appendChild(wrap);
         runMetaSplit(splitSettings());
         expect(wrap.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(wrap)).toBe(false);
         host.remove();
     });
 
-    it("is idempotent — a second pass does not duplicate breaks", () => {
+    it("is idempotent — repeated passes neither duplicate nor remove the break", () => {
         const { host, row } = mount(ROW_FALL1);
         const s = splitSettings();
         runMetaSplit(s);
         runMetaSplit(s);
         runMetaSplit(s);
         expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(isMarked(row)).toBe(true);
         host.remove();
-    });
-
-    it("does nothing for metaLayout mixed and for styling disabled", () => {
-        for (const mutate of [
-            (s: Settings) => (s.styling.metaLayout = "mixed" as const),
-            (s: Settings) => (s.styling.enabled = false),
-        ]) {
-            const { host, row } = mount(ROW_FALL1);
-            const s = splitSettings();
-            mutate(s);
-            runMetaSplit(s);
-            expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
-            host.remove();
-        }
     });
 });
 
-describe("meta-split restore", () => {
-    it("removes all break elements and re-run re-inserts them", () => {
+describe("meta-split run pass — mixed mode (adaptive single line)", () => {
+    it("keeps a row that fits on one line untouched (no break, no marker)", () => {
+        const { host, row } = mount(ROW_FALL1);
+        stubGeometry(row, 300, 250);
+        runMetaSplit(mixedSettings());
+        expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(row)).toBe(false);
+        expect(row.classList.contains(MEASURE_CLASS)).toBe(false);
+        host.remove();
+    });
+
+    it("inserts one break + marker when the single-line content overflows", () => {
+        const { host, row } = mount(ROW_FALL1);
+        stubGeometry(row, 300, 360);
+        runMetaSplit(mixedSettings());
+        expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(isMarked(row)).toBe(true);
+        // * Measurement class must never leak into the final state.
+        expect(row.classList.contains(MEASURE_CLASS)).toBe(false);
+        host.remove();
+    });
+
+    it("removes break + marker when a previously split row now fits", () => {
+        const { host, row } = mount(ROW_FALL1);
+        const s = mixedSettings();
+        stubGeometry(row, 300, 360);
+        runMetaSplit(s);
+        expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(isMarked(row)).toBe(true);
+
+        stubGeometry(row, 400, 360);
+        runMetaSplit(s);
+        expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(row)).toBe(false);
+        host.remove();
+    });
+
+    it("keeps the last decision for unrendered rows (measured width <= 0)", () => {
+        const { host, row } = mount(ROW_FALL1);
+        const s = mixedSettings();
+        stubGeometry(row, 300, 360);
+        runMetaSplit(s);
+        expect(isMarked(row)).toBe(true);
+
+        stubGeometry(row, 0, 360);
+        runMetaSplit(s);
+        expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(isMarked(row)).toBe(true);
+        host.remove();
+    });
+
+    it("is idempotent — a stable decision does not touch the DOM again", () => {
+        const { host, row } = mount(ROW_FALL1);
+        const s = mixedSettings();
+        stubGeometry(row, 300, 360);
+        runMetaSplit(s);
+        const brk = row.querySelector(`.${ROWBREAK_CLASS}`);
+        runMetaSplit(s);
+        runMetaSplit(s);
+        expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBe(brk);
+        host.remove();
+    });
+
+    it("clears stale split state for badge rows and anchor-less rows", () => {
+        const { host, row } = mount(ROW_FALL1);
+        const s = mixedSettings();
+        stubGeometry(row, 300, 360);
+        runMetaSplit(s);
+        expect(isMarked(row)).toBe(true);
+
+        // * Anchor disappears (YouTube re-render) → the pass must self-heal.
+        row.querySelector(".ytContentMetadataViewModelLeadingIcon")!.remove();
+        row.querySelector("[data-yt-tweaks-views]")!.removeAttribute("data-yt-tweaks-views");
+        runMetaSplit(s);
+        expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(row)).toBe(false);
+        host.remove();
+    });
+});
+
+describe("meta-split decision + restore", () => {
+    it("shouldSplitContent compares content against the available content box with tolerance", () => {
+        expect(shouldSplitContent(300, 300)).toBe(false);
+        expect(shouldSplitContent(300.5, 300)).toBe(false);
+        expect(shouldSplitContent(300.6, 300)).toBe(true);
+        expect(shouldSplitContent(400, 300)).toBe(true);
+        expect(shouldSplitContent(400, 0)).toBe(false);
+    });
+
+    it("restore removes break elements AND row markers, then a re-run re-inserts them", () => {
         const { host, row } = mount(ROW_FALL1);
         const s = splitSettings();
         runMetaSplit(s);
         expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(isMarked(row)).toBe(true);
+
         restoreMetaSplit();
         expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(row)).toBe(false);
+
         runMetaSplit(s);
         expect(row.querySelectorAll(`.${ROWBREAK_CLASS}`).length).toBe(1);
+        expect(isMarked(row)).toBe(true);
+        host.remove();
+    });
+
+    it("does nothing for styling disabled", () => {
+        const { host, row } = mount(ROW_FALL1);
+        const s = splitSettings();
+        s.styling.enabled = false;
+        runMetaSplit(s);
+        expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
         host.remove();
     });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: auto-sync-badge interplay — integrated-start must land on line 2
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Lockup metadata container with a badge wrap row + a views/date row (Fall 1). */
-const BADGE_CONTAINER = `
-<div class="ytLockupMetadataViewModelMetadata">
-    <div class="ytContentMetadataViewModelMetadataRow ytContentMetadataViewModelMetadataRowMetadataRowWrap">
-        <div class="ytBadgeShapeIcon"><div style="width: 24px; height: 24px;"><svg></svg></div></div>
-    </div>
-    <div class="ytContentMetadataViewModelMetadataRow" role="group">
-        <span class="ytAttributedStringHost ytContentMetadataViewModelMetadataText"><a href="#">ZDF MAGAZIN ROYALE</a></span>
-        <span aria-hidden="true" class="ytContentMetadataViewModelDelimiter"> </span>
-        <span class="ytIconWrapperHost ytContentMetadataViewModelLeadingIcon"></span>
-        <span class="ytAttributedStringHost ytContentMetadataViewModelMetadataText" data-yt-tweaks-views="1">146.7k</span>
-        <span aria-hidden="true" class="ytContentMetadataViewModelDelimiter"> </span>
-        <span class="ytAttributedStringHost ytContentMetadataViewModelMetadataText" data-yt-tweaks-date="1">10h</span>
-    </div>
-</div>`;
-
-/** Badge settings: enabled + integrated-start. */
-function badgeSettings(settings: Settings): Settings {
-    settings.autoSyncBadge.enabled = true;
-    settings.autoSyncBadge.mode = "integrated-start";
-    return settings;
-}
-
-describe("meta-split × auto-sync-badge (integrated-start)", () => {
-    it("split active: the badge clone lands AFTER the break (start of the views+date line)", () => {
-        const host = document.createElement("div");
-        host.innerHTML = BADGE_CONTAINER;
-        document.body.appendChild(host);
-        const viewsRow = host.querySelectorAll<HTMLElement>(".ytContentMetadataViewModelMetadataRow")[1];
-
-        const s = badgeSettings(splitSettings());
-        runMetaSplit(s);
-        processAutoSyncBadge(s);
-
-        const brk = viewsRow.querySelector(`.${ROWBREAK_CLASS}`)!;
-        const badgeIcon = viewsRow.querySelector(".yt-tweaks-badge-clone.ytBadgeShapeIcon")!;
-        const badgeDivider = viewsRow.querySelector(`.yt-tweaks-badge-clone.ytContentMetadataViewModelDelimiter`)!;
-        // * icon, divider — directly after the break, BEFORE the leading icon (line 2 start).
-        expect(badgeIcon.previousElementSibling).toBe(brk);
-        expect(badgeDivider.previousElementSibling).toBe(badgeIcon);
-        expect(badgeDivider.nextElementSibling!.classList).toContain("ytContentMetadataViewModelLeadingIcon");
-
-        restoreAutoSyncBadge();
-        restoreMetaSplit();
-        host.remove();
-    });
-
-    it("mixed layout: the badge clone stays at the row start (native behavior unchanged)", () => {
-        const host = document.createElement("div");
-        host.innerHTML = BADGE_CONTAINER;
-        document.body.appendChild(host);
-        const viewsRow = host.querySelectorAll<HTMLElement>(".ytContentMetadataViewModelMetadataRow")[1];
-
-        const s = badgeSettings(splitSettings());
-        s.styling.metaLayout = "mixed";
-        runMetaSplit(s);
-        processAutoSyncBadge(s);
-
-        expect(viewsRow.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
-        const badgeIcon = viewsRow.querySelector(".yt-tweaks-badge-clone.ytBadgeShapeIcon")!;
-        expect(viewsRow.firstElementChild!.contains(badgeIcon)).toBe(true);
-
-        restoreAutoSyncBadge();
-        host.remove();
-    });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MARK: settings shape — new enum keys exist and default correctly
+// MARK: settings shape — enum keys exist and default correctly
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("meta-split settings defaults", () => {
-    it("defaults to split layout + normal gap (curated defaults, ADR 0007)", () => {
-        expect(DEFAULT_SETTINGS.styling.metaLayout).toBe("split");
+    it("defaults to adaptive mixed layout + normal gap (curated defaults, design-contracts.md)", () => {
+        expect(DEFAULT_SETTINGS.styling.metaLayout).toBe("mixed");
         expect(DEFAULT_SETTINGS.styling.metaStatsGap).toBe("normal");
     });
 
-    it("unknown enum values fall back to mixed/normal in the CSS emission", () => {
+    it("unknown enum values split nothing and do not leave stale state behind", () => {
         const s = splitSettings();
         (s.styling as unknown as Record<string, unknown>).metaLayout = "bogus";
         (s.styling as unknown as Record<string, unknown>).metaStatsGap = "bogus";
-        // * The pass gates strictly on "split" — a bogus value must not split anything.
         const { host, row } = mount(ROW_FALL1);
         runMetaSplit(s);
         expect(row.querySelector(`.${ROWBREAK_CLASS}`)).toBeNull();
+        expect(isMarked(row)).toBe(false);
         host.remove();
     });
 });

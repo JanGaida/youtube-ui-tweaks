@@ -98,6 +98,26 @@
         },
         {
             "type": "npm",
+            "script": "fixtures:capture",
+            "detail": "Dev-only: starts the ingest server, opens the launcher hash in real Firefox, writes fixtures into __fixtures__/ and runs the fixture suites.",
+            "icon": { "color": "terminal.ansiCyan", "id": "cloud-download" },
+            "group": "test",
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "shared" },
+            "label": "Fixtures Capture"
+        },
+        {
+            "type": "npm",
+            "script": "fixtures:check",
+            "detail": "Dev-only: catalog ↔ fixture files ↔ test references report (warnings on a fresh clone/CI).",
+            "icon": { "color": "terminal.ansiYellow", "id": "checklist" },
+            "group": "test",
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "shared" },
+            "label": "Fixtures Check"
+        },
+        {
+            "type": "npm",
             "script": "docs:check",
             "detail": "Docs gate — coverage, mandatory sections, reference paths, mermaid sanity; FAIL blocks task completion",
             "icon": { "color": "terminal.ansiYellow", "id": "book" },

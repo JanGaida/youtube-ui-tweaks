@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from "vitest";
-import { startpageGridFeature } from "../features/startpage-grid";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import {
+    startpageGridFeature,
+    resolveDynamicColumns,
+    dynamicColumnRanges,
+    MAX_BASE_WIDTH,
+    MIN_BASE_WIDTH,
+} from "../features/startpage-grid";
 import { DEFAULT_SETTINGS, type StartpageSettings } from "../settings";
 import type { PageCtx } from "../page";
 
@@ -8,8 +14,9 @@ import type { PageCtx } from "../page";
  * Tests for the startpage-grid feature: validator + CSS builder (pure logic) and the
  * inline JS run pass (jsdom).
  *
- * Validates `customColumns` integer-range enforcement and the CSS rule
- * generation for each preset (`default` / `"1"`–`"10"` / `custom`).
+ * Validates `customColumns` integer-range enforcement, the dynamic-mode stairs
+ * (`resolveDynamicColumns` + `dynamicColumnRanges`) and the CSS rule generation for each
+ * preset (`default` / `"1"`–`"10"` / `custom`) in both column modes.
  * * File-level jsdom environment (documented position): the run tests need
  *   querySelector/style.setProperty; the pure-logic tests don't mind jsdom.
  */
@@ -18,6 +25,21 @@ const dummyCtx: PageCtx = { page: "home", locale: "de", settings: DEFAULT_SETTIN
 function cloneStartpage(): StartpageSettings {
     return structuredClone(DEFAULT_SETTINGS.startpage) as StartpageSettings;
 }
+
+/** Stubs the jsdom viewport width for the dynamic mapping. */
+function setViewport(width: number): void {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+}
+
+function ctxFor(s: StartpageSettings): PageCtx {
+    return { page: "home", locale: "de", settings: { ...DEFAULT_SETTINGS, startpage: s } };
+}
+
+afterEach(() => {
+    // * Deactivate the module-level resize sync between tests.
+    startpageGridFeature.pages.home!.restore!();
+    vi.useRealTimers();
+});
 
 describe("startpage-grid validate", () => {
     it("accepts default settings (preset=default, customColumns=3)", () => {
@@ -256,5 +278,237 @@ describe("startpage-grid run (inline JS)", () => {
         expect(item.style.width).toBe("");
         expect(item.hasAttribute("data-yt-tweaks-fix-height")).toBe(false);
         expect(grid.hasAttribute("data-yt-tweaks-fix-height")).toBe(false);
+    });
+});
+
+describe("startpage-grid dynamic mapping (resolveDynamicColumns)", () => {
+    it("follows the 8-column @ 1920px stairs", () => {
+        const cases: [number, number][] = [
+            [1920, 8],
+            [1800, 8],
+            [1799, 7],
+            [1560, 7],
+            [1559, 6],
+            [1320, 6],
+            [1080, 5],
+            [840, 4],
+            [600, 3],
+            [360, 2],
+            [359, 1],
+            [320, 1],
+        ];
+        for (const [width, expected] of cases) {
+            expect(resolveDynamicColumns(8, 1920, width), `width ${width}`).toBe(expected);
+        }
+    });
+
+    it("never exceeds the base count and never drops below 1", () => {
+        expect(resolveDynamicColumns(8, 1920, 5000)).toBe(8);
+        expect(resolveDynamicColumns(8, 1920, 10)).toBe(1);
+        expect(resolveDynamicColumns(1, 1920, 500)).toBe(1);
+        expect(resolveDynamicColumns(10, 1920, 960)).toBe(5);
+    });
+
+    it("falls back to the base count for unusable inputs", () => {
+        expect(resolveDynamicColumns(8, 0, 1000)).toBe(8);
+        expect(resolveDynamicColumns(8, Number.NaN, 1000)).toBe(8);
+        expect(resolveDynamicColumns(8, 1920, 0)).toBe(8);
+        expect(resolveDynamicColumns(8, 1920, Number.NaN)).toBe(8);
+    });
+});
+
+describe("startpage-grid dynamic ranges (dynamicColumnRanges)", () => {
+    it("returns ascending, gap-free, contiguous stairs", () => {
+        const ranges = dynamicColumnRanges(8, 1920);
+        expect(ranges.map((r) => r.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(ranges[0].min).toBeUndefined();
+        expect(ranges[ranges.length - 1].max).toBeUndefined();
+        for (let i = 1; i < ranges.length; i++) {
+            expect(ranges[i].min! - ranges[i - 1].max!).toBe(1);
+        }
+    });
+
+    it("matches resolveDynamicColumns at every probed width (rounding boundary guard)", () => {
+        for (const base of [3, 8, 10]) {
+            const ranges = dynamicColumnRanges(base, 1920);
+            for (let width = 320; width <= 2560; width += 10) {
+                const matching = ranges.filter(
+                    (r) => (r.min === undefined || width >= r.min) && (r.max === undefined || width <= r.max),
+                );
+                expect(matching, `base ${base} width ${width}`).toHaveLength(1);
+                expect(matching[0].n, `base ${base} width ${width}`).toBe(resolveDynamicColumns(base, 1920, width));
+            }
+        }
+    });
+
+    it("returns a single boundless stair when the base is 1", () => {
+        expect(dynamicColumnRanges(1, 1920)).toEqual([{ min: undefined, max: undefined, n: 1 }]);
+    });
+});
+
+describe("startpage-grid CSS (dynamic mode)", () => {
+    const dynamicSlice = (): StartpageSettings => {
+        const s = cloneStartpage();
+        s.enabled = true;
+        s.columnsPreset = "8";
+        s.columnMode = "dynamic";
+        s.baseWidth = 1920;
+        return s;
+    };
+
+    it("emits one @media range per stair for grid var + skeleton and NO unqualified grid var", () => {
+        const css = startpageGridFeature.pages.home!.css!(dynamicSlice(), dummyCtx);
+        const mediaRules = css.filter((rule) => rule.includes("@media"));
+        expect(mediaRules).toHaveLength(8 * 2);
+        expect(css.some((rule) => rule.includes("--ytd-rich-grid-items-per-row") && !rule.includes("@media"))).toBe(
+            false,
+        );
+        expect(css).toEqual(
+            expect.arrayContaining([
+                expect.stringContaining("@media (max-width: 359px)"),
+                expect.stringContaining("@media (min-width: 1800px)"),
+                expect.stringContaining("repeat(8, minmax(0, 1fr))"),
+            ]),
+        );
+    });
+
+    it("keeps the skeleton item rule outside the media blocks", () => {
+        const css = startpageGridFeature.pages.home!.css!(dynamicSlice(), dummyCtx);
+        const skeletonItem = css.filter((rule) => rule.includes(".rich-grid-media-skeleton"));
+        expect(skeletonItem).toHaveLength(1);
+        expect(skeletonItem[0]).not.toContain("@media");
+    });
+
+    it("emits plain rules (no @media) for a single-stair base of 1", () => {
+        const s = cloneStartpage();
+        s.enabled = true;
+        s.columnsPreset = "1";
+        s.columnMode = "dynamic";
+        const css = startpageGridFeature.pages.home!.css!(s, dummyCtx);
+        expect(css.some((rule) => rule.includes("@media"))).toBe(false);
+        expect(css.find((rule) => rule.includes("--ytd-rich-grid-items-per-row"))).toContain(
+            "--ytd-rich-grid-items-per-row: 1",
+        );
+    });
+
+    it("emits the static single-count rules when mode is static", () => {
+        const s = cloneStartpage();
+        s.enabled = true;
+        s.columnsPreset = "8";
+        s.columnMode = "static";
+        const css = startpageGridFeature.pages.home!.css!(s, dummyCtx);
+        expect(css.some((rule) => rule.includes("@media"))).toBe(false);
+        expect(css.find((rule) => rule.includes("--ytd-rich-grid-items-per-row"))).toContain(
+            "--ytd-rich-grid-items-per-row: 8",
+        );
+    });
+
+    it("emits no rules for the default preset in dynamic mode (YT-native)", () => {
+        const s = cloneStartpage();
+        s.enabled = true;
+        s.columnsPreset = "default";
+        s.columnMode = "dynamic";
+        expect(startpageGridFeature.pages.home!.css!(s, dummyCtx)).toEqual([]);
+    });
+});
+
+describe("startpage-grid run (dynamic mode)", () => {
+    const dynamicSlice = (): StartpageSettings => {
+        const s = cloneStartpage();
+        s.enabled = true;
+        s.columnsPreset = "8";
+        s.columnMode = "dynamic";
+        s.baseWidth = 1920;
+        return s;
+    };
+
+    it("applies the viewport-scaled count inline", () => {
+        setViewport(1080);
+        document.body.innerHTML = "<ytd-rich-grid-renderer></ytd-rich-grid-renderer>";
+        const el = document.querySelector<HTMLElement>("ytd-rich-grid-renderer")!;
+        startpageGridFeature.pages.home!.run!(ctxFor(dynamicSlice()));
+        expect(el.style.getPropertyValue("--ytd-rich-grid-items-per-row")).toBe("5");
+        expect(el.getAttribute("data-yt-tweaks-grid-columns")).toBe("5");
+    });
+
+    it("re-applies the count after a debounced resize", () => {
+        vi.useFakeTimers();
+        setViewport(1920);
+        document.body.innerHTML = "<ytd-rich-grid-renderer></ytd-rich-grid-renderer>";
+        const el = document.querySelector<HTMLElement>("ytd-rich-grid-renderer")!;
+        startpageGridFeature.pages.home!.run!(ctxFor(dynamicSlice()));
+        expect(el.style.getPropertyValue("--ytd-rich-grid-items-per-row")).toBe("8");
+
+        setViewport(1400);
+        window.dispatchEvent(new Event("resize"));
+        expect(el.style.getPropertyValue("--ytd-rich-grid-items-per-row"), "debounced").toBe("8");
+
+        vi.advanceTimersByTime(200);
+        expect(el.style.getPropertyValue("--ytd-rich-grid-items-per-row")).toBe("6");
+    });
+
+    it("stops re-applying after restore (kill-switch safety)", () => {
+        vi.useFakeTimers();
+        setViewport(1920);
+        document.body.innerHTML = "<ytd-rich-grid-renderer></ytd-rich-grid-renderer>";
+        const el = document.querySelector<HTMLElement>("ytd-rich-grid-renderer")!;
+        startpageGridFeature.pages.home!.run!(ctxFor(dynamicSlice()));
+        startpageGridFeature.pages.home!.restore!();
+
+        setViewport(600);
+        window.dispatchEvent(new Event("resize"));
+        vi.advanceTimersByTime(200);
+        expect(el.style.getPropertyValue("--ytd-rich-grid-items-per-row")).toBe("");
+        expect(el.hasAttribute("data-yt-tweaks-grid-columns")).toBe(false);
+    });
+
+    it("keeps the fixed count on resize in static mode", () => {
+        vi.useFakeTimers();
+        const s = cloneStartpage();
+        s.enabled = true;
+        s.columnsPreset = "4";
+        document.body.innerHTML = "<ytd-rich-grid-renderer></ytd-rich-grid-renderer>";
+        const el = document.querySelector<HTMLElement>("ytd-rich-grid-renderer")!;
+        startpageGridFeature.pages.home!.run!(ctxFor(s));
+        setViewport(900);
+        window.dispatchEvent(new Event("resize"));
+        vi.advanceTimersByTime(200);
+        expect(el.style.getPropertyValue("--ytd-rich-grid-items-per-row")).toBe("4");
+    });
+});
+
+describe("startpage-grid validate (baseWidth)", () => {
+    it("accepts a dynamic slice with an in-range baseWidth", () => {
+        const s = cloneStartpage();
+        s.columnsPreset = "8";
+        s.columnMode = "dynamic";
+        s.baseWidth = 1920;
+        expect(startpageGridFeature.validate!(s)).toEqual([]);
+    });
+
+    it("rejects baseWidth outside [MIN, MAX] when mode is dynamic", () => {
+        const s = cloneStartpage();
+        s.columnsPreset = "8";
+        s.columnMode = "dynamic";
+        s.baseWidth = MAX_BASE_WIDTH + 1;
+        expect(startpageGridFeature.validate!(s).map((e) => e.path)).toContain("startpage.baseWidth");
+        s.baseWidth = MIN_BASE_WIDTH - 1;
+        expect(startpageGridFeature.validate!(s).map((e) => e.path)).toContain("startpage.baseWidth");
+    });
+
+    it("rejects non-integer baseWidth when mode is dynamic", () => {
+        const s = cloneStartpage();
+        s.columnsPreset = "8";
+        s.columnMode = "dynamic";
+        s.baseWidth = 1920.5;
+        expect(startpageGridFeature.validate!(s).map((e) => e.path)).toContain("startpage.baseWidth");
+    });
+
+    it("does NOT flag baseWidth when mode is static", () => {
+        const s = cloneStartpage();
+        s.columnsPreset = "8";
+        s.columnMode = "static";
+        s.baseWidth = 99999;
+        expect(startpageGridFeature.validate!(s)).toEqual([]);
     });
 });

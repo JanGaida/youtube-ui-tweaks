@@ -12,7 +12,7 @@ import log, { SCOPES, nextNavSeq, toErrorInfo } from "./log";
 //   result — features use it as a fallback).
 
 /** YouTube SPA subpage types. "*" is a feature-level wildcard, never returned by detectPage. */
-export type PageType = "home" | "subscriptions" | "channel" | "watch" | "search" | "shorts" | "*";
+export type PageType = "home" | "subscriptions" | "history" | "channel" | "watch" | "search" | "shorts" | "embed" | "*";
 
 /** Minimal DOM probe interface — decouples detectPage from the real document (testable). */
 export interface DomProbe {
@@ -33,10 +33,11 @@ export interface PageCtx {
 /**
  * Detects the YouTube SPA page type from a URL, optionally confirmed by a DOM probe.
  *
- * URL patterns (primary): `/watch?v=` → watch, `/feed/subscriptions` → subscriptions,
- * `/results` → search, `/shorts/` → shorts, `/@name`|`/channel/`|`/c/`|`/user/` → channel.
- * Everything else (including `/feed/trending`, `/`) → home. DOM content cues resolve
- * ambiguity: `ytd-rich-grid-renderer` (grid pages only) → home; `ytd-watch-flexy` → watch.
+ * URL patterns (primary): `/watch?v=` → watch, `/embed/<id>` → embed,
+ * `/feed/subscriptions` → subscriptions, `/feed/history` → history, `/results` → search,
+ * `/shorts/` → shorts, `/@name`|`/channel/`|`/c/`|`/user/` → channel. Everything else
+ * (including `/feed/trending`, `/`) → home. DOM content cues resolve ambiguity:
+ * `ytd-rich-grid-renderer` (grid pages only) → home; `ytd-watch-flexy` → watch.
  *
  * ! Pure — no document access. Pass a DomProbe for confirmation, or omit to rely on URL only.
  *
@@ -53,7 +54,12 @@ export function detectPage(url: string, dom?: DomProbe): PageType {
     }
 
     if (path === "/watch" || path.startsWith("/watch")) return "watch";
+    if (path === "/embed" || path.startsWith("/embed/")) return "embed";
     if (path === "/feed/subscriptions" || path.startsWith("/feed/subscriptions")) return "subscriptions";
+    // ! History has no grid renderer of its own, so the DOM cues BELOW would classify it as "watch"
+    //   whenever `ytd-watch-flexy` lingers from a previous watch visit (see cue comment). The
+    //   explicit URL branch keeps the history chips deterministic on every navigation path.
+    if (path === "/feed/history" || path.startsWith("/feed/history/")) return "history";
     if (path === "/results" || path.startsWith("/results")) return "search";
     if (path.startsWith("/shorts/")) return "shorts";
     if (path.startsWith("/@") || path.startsWith("/channel/") || path.startsWith("/c/") || path.startsWith("/user/")) {
@@ -121,7 +127,7 @@ export function initPageContext(settings: Settings, onChange?: (ctx: PageCtx) =>
  *
  * ! Settings changes deliberately do NOT notify here: `recompute` snapshots `prev.settings`
  *   (the last-applied reference), while settings mutations flow through `updatePageCtxSettings`
- *   (called by the store on every setByPath/save/reset/import). Notifying from both paths
+ *   (called by the store on every setByPath/save/import). Notifying from both paths
  *   would double-dispatch; page/locale changes own this path, settings changes own the other.
  */
 export function recomputePageCtx(): void {

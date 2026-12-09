@@ -1,22 +1,30 @@
 <script lang="ts">
     /**
-     * DraggableRow: a Field-like row with a drag-handle icon + HTML5 drag-and-drop reordering.
+     * DraggableRow: a card row with a grip + label drag zone and pointer-based
+     * reordering. The control column (segmented pills) sits outside the draggable zone,
+     * so selecting a pill never starts a row drag.
      *
-     * Renders a drag-handle (grip icon) before the label, then the children snippet (the control).
-     * On dragstart sets the item id; on dragover computes the drop position (before/after the
-     * target) and shows a visual drop-indicator (a 2px red line above or below the row).
-     * On drop calls the `onReorder(draggedId, targetId, position)` callback.
+     * Input model: mouse and pen drag from anywhere in the grip/label zone; touch drags
+     * from the grip only, because the label zone must keep the panel's native vertical
+     * scrolling. Touch therefore needs `touch-action: none` on the grip (shell.css).
      *
-     * Used by MenubarTab.svelte (custom-button fields) and GuideSidebarTab.svelte (guide
-     * groups + entries) for drag-and-drop reordering. The parent owns the ordered list of
-     * ids and the reorder handlers (mutating the store).
+     * The grip is a focusable BUTTON; ArrowUp/ArrowDown on it is the keyboard equivalent
+     * of the drag gesture. The row itself stays non-interactive (no tab stop).
      *
-     * A11y: the grip BUTTON is focusable; ArrowUp/ArrowDown on it moves the row one slot
-     * (keyboard equivalent of the drag gesture) via the `onKeyboardMove` callback.
+     * The owning `DragList` keeps the preview order and the insertion math; this row
+     * owns the gesture, the full-row preview clone (`shell/dnd-ghost.ts`) and the
+     * keyboard reorder. While dragging, the row stays in the flow at its prospective
+     * slot and dims to 40 % so the list shows its post-drop order.
      */
+    import { getContext, hasContext, onDestroy, onMount } from "svelte";
     import type { Snippet } from "svelte";
     import Icon from "./Icon.svelte";
+    import { MATERIAL_ICON_VIEWBOX, MATERIAL_ICONS } from "../icons";
     import { t } from "../i18n.svelte";
+    import { createDragGhost, grabOffset, positionDragGhost, type GhostOffset } from "../shell/dnd-ghost";
+    import { dragSession } from "../shell/dnd-session.svelte";
+    import { AUTO_SCROLL_EDGE, AUTO_SCROLL_MAX, autoScrollSpeed, type DragType } from "../shell/dnd-drop";
+    import { DND_LIST_CONTEXT, type DragListApi } from "./dnd-list-context";
 
     let {
         id,
@@ -27,132 +35,253 @@
         dragType = "entry",
         disabled = false,
     }: {
-        /** Stable id of this row (used as drag payload + drop target key). */
+        /** Stable id of this row (used as drag payload + registration key). */
         id: string;
         /** Field label (rendered after the drag-handle). */
         label: string;
-        /** The control snippet (Select/Switch/etc.). */
+        /** The control snippet (Segmented/etc.). */
         children?: Snippet;
         /** Callback fired on drop: (draggedId, targetId, "before" | "after"). */
         onReorder: (draggedId: string, targetId: string, position: "before" | "after") => void;
-        /** Callback fired on Alt+ArrowUp/ArrowDown: (rowId, -1 | 1). */
+        /** Callback fired on ArrowUp/ArrowDown on the grip: (rowId, -1 | 1). */
         onKeyboardMove?: (id: string, dir: -1 | 1) => void;
-        /** Drag payload type prefix — rows only accept drops of the same type ("entry" | "group"). */
-        dragType?: "entry" | "group";
-        /** When true, the row is not draggable and children are dimmed (group-hidden case). */
+        /** Drag payload type prefix — rows only accept drops inside their own list. */
+        dragType?: DragType;
+        /** When true, the row is not draggable and children are dimmed. */
         disabled?: boolean;
     } = $props();
 
-    // * DnD state (local per row).
-    let dragging = $state(false);
-    let dragOver = $state(false);
-    let dropPosition = $state<"before" | "after" | null>(null);
+    /** Movement in CSS px before a press turns into a drag. */
+    const DRAG_THRESHOLD = 5;
 
-    function onDragStart(e: DragEvent): void {
-        if (!e.dataTransfer || disabled) return;
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", `${dragType}:${id}`);
-        dragging = true;
+    /** Owning list controller; absent only in isolated component tests. */
+    const list: DragListApi | null = hasContext(DND_LIST_CONTEXT) ? getContext<DragListApi>(DND_LIST_CONTEXT) : null;
+
+    let rowEl = $state<HTMLElement | null>(null);
+    let zoneEl = $state<HTMLElement | null>(null);
+
+    /** True while THIS row owns the active drag session in this list. */
+    const dragging = $derived(Boolean(list && dragSession.listId === list.listId && dragSession.id === id));
+
+    /** Armed pointer gesture; `started` flips once the threshold is crossed. */
+    interface DragGesture {
+        pointerId: number;
+        startX: number;
+        startY: number;
+        started: boolean;
+        offset: GhostOffset;
     }
 
-    function onDragEnd(): void {
-        dragging = false;
-        dragOver = false;
-        dropPosition = null;
+    let gesture: DragGesture | null = null;
+    let ghost: HTMLElement | null = null;
+    let frame: number | null = null;
+    let lastPointer: { x: number; y: number } | null = null;
+
+    /** The panel's vertical scroll container (auto-scroll target during a drag). */
+    function contentScroller(): HTMLElement | null {
+        return zoneEl?.closest<HTMLElement>(".yt-tweaks-content") ?? document.getElementById("yt-tweaks-main");
     }
 
-    function onDragOver(e: DragEvent): void {
-        // * preventDefault is required so the drop event fires.
-        e.preventDefault();
-        if (!e.dataTransfer) return;
-        e.dataTransfer.dropEffect = "move";
-        // * Drop position from the mouse-Y relative to the row midpoint: upper half → before,
-        //   lower half → after.
-        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        const midpoint = rect.top + rect.height / 2;
-        dropPosition = e.clientY < midpoint ? "before" : "after";
-        dragOver = true;
+    /** Positions the ghost and refreshes the list insertion; auto-scrolls at the edges. */
+    function tick(): void {
+        frame = requestAnimationFrame(tick);
+        const point = lastPointer;
+        const state = gesture;
+        if (!point || !state?.started) return;
+        if (ghost) positionDragGhost(ghost, point.x, point.y, state.offset);
+        const step = autoScrollStep(point.y);
+        if (step !== 0) scrollContent(step);
+        list?.update(point.y);
     }
 
-    function onDragLeave(e: DragEvent): void {
-        // * dragleave also fires when the pointer moves onto the row's CHILDREN (label,
-        //   control) — only clear the indicator when the pointer actually left the row,
-        //   otherwise the indicator flickers on every child crossing.
-        const related = e.relatedTarget as Node | null;
-        if (related && (e.currentTarget as HTMLElement).contains(related)) return;
-        dragOver = false;
-        dropPosition = null;
+    /** Signed auto-scroll step for the pointer's distance to the content edges. */
+    function autoScrollStep(y: number): number {
+        const content = contentScroller();
+        if (!content) return 0;
+        const rect = content.getBoundingClientRect();
+        if (y < rect.top) return -AUTO_SCROLL_MAX;
+        if (y > rect.bottom) return AUTO_SCROLL_MAX;
+        const fromTop = autoScrollSpeed(y - rect.top, AUTO_SCROLL_EDGE, AUTO_SCROLL_MAX);
+        if (fromTop > 0) return -fromTop;
+        return autoScrollSpeed(rect.bottom - y, AUTO_SCROLL_EDGE, AUTO_SCROLL_MAX);
     }
 
-    function onDrop(e: DragEvent): void {
-        e.preventDefault();
-        const raw = e.dataTransfer?.getData("text/plain") ?? "";
-        // * Only accept drops of the same dragType (group-vs-entry separation).
-        const prefix = `${dragType}:`;
-        if (!raw.startsWith(prefix)) return;
-        const draggedId = raw.slice(prefix.length);
-        if (draggedId && draggedId !== id && dropPosition) {
-            onReorder(draggedId, id, dropPosition);
+    /** Scrolls the content instantly — the container's `scroll-behavior: smooth` would lag. */
+    function scrollContent(step: number): void {
+        const content = contentScroller();
+        if (!content) return;
+        const max = content.scrollHeight - content.clientHeight;
+        const next = Math.max(0, Math.min(max, content.scrollTop + step));
+        if (next !== content.scrollTop) content.scrollTo({ top: next, behavior: "instant" });
+    }
+
+    /** Arms a potential drag. Nothing is captured yet, so a tap still focuses the grip. */
+    function onZonePointerDown(event: PointerEvent): void {
+        if (disabled || !list || gesture || event.button !== 0) return;
+        const target = event.target;
+        const fromHandle = target instanceof Element && Boolean(target.closest(".yt-tweaks-dnd-handle"));
+        // * Touch starts on the grip only: the label zone must keep native panel scrolling.
+        if (event.pointerType === "touch" && !fromHandle) return;
+        gesture = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            started: false,
+            offset: { x: 0, y: 0 },
+        };
+        window.addEventListener("pointermove", onWindowPointerMove, { passive: false });
+        window.addEventListener("pointerup", onWindowPointerUp);
+        window.addEventListener("pointercancel", onWindowPointerCancel);
+        window.addEventListener("blur", onWindowBlur);
+    }
+
+    /** Crosses the threshold → open the list session, build the ghost, start the loop. */
+    function startDrag(state: DragGesture, event: PointerEvent): void {
+        const row = rowEl;
+        if (!row || !list || !list.begin(id, row, dragType)) {
+            cleanup();
+            return;
         }
-        dragOver = false;
-        dropPosition = null;
+        state.started = true;
+        state.offset = grabOffset(row.getBoundingClientRect(), event.clientX, event.clientY);
+        ghost = createDragGhost(row);
+        positionDragGhost(ghost, event.clientX, event.clientY, state.offset);
+        // * The row is reordered in the DOM by the preview; capture on the stable root.
+        try {
+            document.documentElement.setPointerCapture(event.pointerId);
+        } catch {
+            /* * Synthetic pointer events carry no capturable pointer. */
+        }
+        lastPointer = { x: event.clientX, y: event.clientY };
+        window.addEventListener("keydown", onKeydown, true);
+        frame = requestAnimationFrame(tick);
     }
 
-    // * Keyboard reorder (a11y): ArrowUp/ArrowDown on the grip BUTTON moves the row one
-    //   slot (the grip is the keyboard-equivalent of the drag gesture).
-    function onGripKeydown(e: KeyboardEvent): void {
+    function onWindowPointerMove(event: PointerEvent): void {
+        const state = gesture;
+        if (!state || event.pointerId !== state.pointerId) return;
+        if (!state.started) {
+            const dx = event.clientX - state.startX;
+            const dy = event.clientY - state.startY;
+            if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+            startDrag(state, event);
+        }
+        if (!state.started) return;
+        event.preventDefault();
+        lastPointer = { x: event.clientX, y: event.clientY };
+        // * Update immediately: a synthetic pointerup in the same task must see the move.
+        list?.update(event.clientY);
+    }
+
+    function onWindowPointerUp(event: PointerEvent): void {
+        const state = gesture;
+        if (!state || event.pointerId !== state.pointerId) return;
+        finishGesture(state.started);
+    }
+
+    function onWindowPointerCancel(event: PointerEvent): void {
+        const state = gesture;
+        if (!state || event.pointerId !== state.pointerId) return;
+        cleanup();
+    }
+
+    function onWindowBlur(): void {
+        cleanup();
+    }
+
+    /** Cancel the drag with Escape — the panel's ESC ladder must not close on top of it. */
+    function onKeydown(event: KeyboardEvent): void {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        cleanup();
+    }
+
+    /** Commits the drop (when requested and valid) after tearing the gesture down. */
+    function finishGesture(commit: boolean): void {
+        // * The RAF loop may not have run since the last pointermove (synthetic events,
+        //   throttled frames): resolve the final insertion from the last pointer now.
+        if (commit && lastPointer) list?.update(lastPointer.y);
+        list?.end(commit);
+        cleanup();
+    }
+
+    /** Removes listeners, ghost, loop and session. Idempotent. */
+    function cleanup(): void {
+        if (frame !== null) {
+            cancelAnimationFrame(frame);
+            frame = null;
+        }
+        window.removeEventListener("pointermove", onWindowPointerMove);
+        window.removeEventListener("pointerup", onWindowPointerUp);
+        window.removeEventListener("pointercancel", onWindowPointerCancel);
+        window.removeEventListener("blur", onWindowBlur);
+        window.removeEventListener("keydown", onKeydown, true);
+        const state = gesture;
+        gesture = null;
+        lastPointer = null;
+        if (state?.started) {
+            list?.end(false);
+            try {
+                if (document.documentElement.hasPointerCapture(state.pointerId)) {
+                    document.documentElement.releasePointerCapture(state.pointerId);
+                }
+            } catch {
+                /* * Capture was never taken (synthetic event). */
+            }
+        }
+        ghost?.remove();
+        ghost = null;
+        if (dragSession.id === id && dragSession.listId === list?.listId) dragSession.clear();
+    }
+
+    function onGripKeydown(event: KeyboardEvent): void {
         if (disabled || !onKeyboardMove) return;
-        if (e.key === "ArrowUp") {
-            e.preventDefault();
+        if (event.key === "ArrowUp") {
+            event.preventDefault();
             onKeyboardMove(id, -1);
-        } else if (e.key === "ArrowDown") {
-            e.preventDefault();
+        } else if (event.key === "ArrowDown") {
+            event.preventDefault();
             onKeyboardMove(id, 1);
         }
     }
 
-    // * Drag-handle icon (Material "drag_indicator" — three vertical dots / grip).
-    const GRIP_PATH =
-        "M9 5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm0 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm-1.5 5.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM18 5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm-1.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z";
+    onMount(() => {
+        if (rowEl && list) list.register(id, rowEl);
+        return () => list?.unregister(id);
+    });
+
+    onDestroy(cleanup);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<!-- * The ROW is the deliberate drag gesture (HTML5 drag API, mouse-only). The keyboard
-     equivalent lives on the grip BUTTON below (ArrowUp/ArrowDown) — so the row div itself
-     stays non-interactive and needs no tab stop. -->
 <div
     class="yt-tweaks-dnd-row"
-    class:dragging
-    class:drag-over={dragOver}
-    class:disabled
-    draggable={!disabled}
-    ondragstart={onDragStart}
-    ondragend={onDragEnd}
-    ondragover={onDragOver}
-    ondragleave={onDragLeave}
-    ondrop={onDrop}
+    bind:this={rowEl}
+    data-row-id={id}
+    data-drag-type={dragType}
+    class:is-dragging={dragging}
+    class:is-disabled={disabled}
 >
-    {#if dropPosition === "before"}<div class="yt-tweaks-dnd-indicator"></div>{/if}
-    <button
-        type="button"
-        class="yt-tweaks-dnd-handle"
-        title={t("field.dragHandle")}
-        aria-label={`${t("field.dragHandle")} — ${label}`}
-        aria-keyshortcuts="ArrowUp ArrowDown"
-        {disabled}
-        onkeydown={onGripKeydown}
-    >
-        <Icon path={GRIP_PATH} size={16} />
-    </button>
-    <span class="yt-tweaks-field-label">{label}</span>
-    {@render children?.()}
-    {#if dropPosition === "after"}<div class="yt-tweaks-dnd-indicator"></div>{/if}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="yt-tweaks-dnd-zone" bind:this={zoneEl} onpointerdown={onZonePointerDown}>
+        <button
+            type="button"
+            class="yt-tweaks-dnd-handle"
+            title={t("field.dragHandle")}
+            aria-label={`${t("field.dragHandle")} — ${label}`}
+            aria-keyshortcuts="ArrowUp ArrowDown"
+            {disabled}
+            onkeydown={onGripKeydown}
+        >
+            <Icon path={MATERIAL_ICONS.dragIndicator} viewBox={MATERIAL_ICON_VIEWBOX} size={20} filled />
+        </button>
+        <span class="yt-tweaks-field-label">{label}</span>
+    </div>
+    {#if children}
+        <div class="yt-tweaks-field-control">
+            {@render children()}
+        </div>
+    {/if}
 </div>
-
-<style>
-    .yt-tweaks-dnd-row.disabled {
-        opacity: 0.5;
-        pointer-events: none;
-    }
-</style>

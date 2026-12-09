@@ -28,7 +28,7 @@ describe.skipIf(!fixtureExists("watch-recommendations"))("text-shorten watch-rec
 
     beforeEach(() => {
         settings = structuredClone(DEFAULT_SETTINGS);
-        settings.textShorten.shortenViews = true;
+        settings.textShorten.views.decimals = 1;
         settings.textShorten.shortenDate = true;
         settings.textShorten.dateFormats.hours = "h";
         settings.textShorten.dateFormats.days = "d";
@@ -64,7 +64,7 @@ describe.skipIf(!fixtureExists("watch-recommendations"))("text-shorten watch-rec
         expect(node, "fixture must contain a views node (aria-label '270.417 Aufrufe')").toBeDefined();
         shortenText(node!, settings, "de");
         expect(node!.textContent).toMatch(/k/);
-        expect(node!.dataset.ytTweaked).toBe("1");
+        expect(node!.dataset.ytTweaksProcessed).toBe("1");
     });
 
     it("shortens a large views node (1,6 Mio. → 1.6M)", () => {
@@ -84,12 +84,13 @@ describe.skipIf(!fixtureExists("watch-recommendations"))("text-shorten watch-rec
         expect(node!.textContent).toMatch(/k/);
     });
 
-    it("shortens an abbreviated date (vor 15 Std. → 15h)", () => {
+    it("shortens an abbreviated date (vor 15 Std. → 15 h)", () => {
         const { dom } = loadFixture("watch-recommendations");
         // * textContent = "vor 15 Std." (abbreviated); aria-label = "vor 15 Stunden" (full)
         const node = findNodeByAriaLabel(dom, "vor 15 Stunden");
         expect(node, "fixture must contain an hours date node").toBeDefined();
         shortenText(node!, settings, "de");
-        expect(node!.textContent).toMatch(/15h/);
+        // * Default date gap is whitespace (was concatenated before the gap feature).
+        expect(node!.textContent).toMatch(/15 h/);
     });
 });

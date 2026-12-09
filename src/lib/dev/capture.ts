@@ -2,141 +2,54 @@
  * Fixture capture tooling (dev-only, gated by `__DEV_CAPTURE__`).
  *
  * Captures real YouTube DOM snippets plus computed styles and shadow-boundary markers into a
- * self-contained `.fixture.html` file, auto-downloaded for placement in
- * `src/lib/core/__fixtures__/`. The resulting fixtures are consumed by jsdom-based vitest tests
- * to detect selector regressions and validate feature transforms against real YT structure.
+ * self-contained `.fixture.html` file. The batch is driven by the committed scene catalog
+ * (`fixtures/scenes.json`): the automated path fetches the catalog from the local ingest server
+ * (so a new scene needs no rebuild), the manual TM-menu path uses the embedded copy and downloads
+ * the files (ADR 0057).
  *
  * ! This module is only imported when `__DEV_CAPTURE__` is true. In production builds the import
  *   sites are guarded by `if (__DEV_CAPTURE__)` and the code is dead-code-eliminated.
+ * ! Must run in the real YouTube page (Tampermonkey, dev build). YouTube's bot detection blocks
+ *   Playwright-driven capture.
  */
 
 import { mount, unmount, type Component } from "svelte";
 import CaptureProgress from "./CaptureProgress.svelte";
+import scenesJson from "./fixtures/scenes.json";
+import {
+    findScene,
+    fixtureStem,
+    isCaptureable,
+    parseCatalog,
+    resolveSelection,
+    resolveTargets,
+    selectionLabel,
+} from "./fixtures/catalog.js";
+import { findTweakMarkers, missingRequiredProbes } from "./fixtures/ingest-core.js";
+import { waitForRequires, settle, waitFor } from "./fixtures/wait.js";
+import { store } from "../stores/settings.svelte";
+import { CAPTURE_HASH_RE } from "../core/capture-launcher";
+import type { CaptureAction, CaptureSelection, CaptureTarget, Scene, SceneCatalog } from "./fixtures/types";
 
-/** A selector target within a fixture type — the root to capture and the selectors to probe. */
-export interface CaptureTarget {
-    /** CSS selector for the root element(s) to capture as outerHTML. */
-    root: string;
-    /** Optional selectors whose match-count is recorded in the fixture header. */
-    probes?: string[];
+/** Local ingest server coordinates parsed from the launcher's URL hash. */
+export interface CaptureEnv {
+    /** Base URL, e.g. `http://127.0.0.1:4175`. */
+    base: string;
+    /** Per-run auth token. */
+    token: string;
 }
 
-/** Definition of a fixture type preset (registered as a Tampermonkey menu entry). */
-export interface FixtureTypePreset {
-    /** Stable id used as the default filename stem. */
-    id: string;
-    /** Human-readable label for the GM-Menu entry. */
-    label: string;
-    /**
-     * Optional YouTube page URL to navigate to before capturing. When set, the GM-Menu entry
-     * navigates here first, waits for the page to load, then captures. When absent the current
-     * page is captured as-is (the user must navigate manually first).
-     */
-    navUrl?: string;
-    /** Selector targets to capture within this fixture. */
-    targets: CaptureTarget[];
+/** One captured scene's outcome (feeds the overlay + `POST /done`). */
+export interface CaptureRunResult {
+    key: string;
+    status: "ok" | "fail" | "blocked" | "skipped";
+    filename: string | null;
+    bytes: number;
+    reason: string | null;
 }
 
-/** Common grid-item probes — identical selectors across all grid-bearing pages, but the
- *  captured DOM proves whether they match per-page (channel/search may differ structurally). */
-const GRID_ITEM_PROBES = [
-    ".ytLockupMetadataViewModelStandard",
-    ".ytContentMetadataViewModelMetadataText",
-    ".ytLockupMetadataViewModelAvatar",
-    ".ytLockupMetadataViewModelMenuButton",
-    ".ytContentMetadataViewModelMetadataRowMetadataRowWrap",
-];
-
-/** Fixture-type presets — page-based grid-item fixtures + element-specific ad/masthead fixtures.
- *
- * ! Each grid-page preset is a SEPARATE fixture because the grid-item DOM structure may differ
- *   per page (channel uses different layout than home, search yet another). The fixture proves
- *   whether the shared selectors actually match on that page. */
-export const FIXTURE_PRESETS: FixtureTypePreset[] = [
-    {
-        id: "home-grid-item",
-        label: "Home — Grid Item",
-        navUrl: "https://www.youtube.com/",
-        targets: [{ root: "ytd-rich-item-renderer", probes: GRID_ITEM_PROBES }],
-    },
-    {
-        id: "subscriptions-grid-item",
-        label: "Subscriptions — Grid Item",
-        navUrl: "https://www.youtube.com/feed/subscriptions",
-        targets: [{ root: "ytd-rich-item-renderer", probes: GRID_ITEM_PROBES }],
-    },
-    {
-        id: "channel-grid-item",
-        label: "Channel — Grid Item",
-        navUrl: "https://www.youtube.com/@YouTube",
-        targets: [
-            {
-                root: "ytd-rich-item-renderer, ytd-grid-video-renderer",
-                probes: GRID_ITEM_PROBES,
-            },
-        ],
-    },
-    {
-        id: "search-grid-item",
-        label: "Search — Grid Item",
-        navUrl: "https://www.youtube.com/results?search_query=test",
-        targets: [
-            {
-                root: "ytd-video-renderer, ytd-rich-item-renderer",
-                probes: GRID_ITEM_PROBES,
-            },
-        ],
-    },
-    {
-        id: "masthead",
-        label: "Masthead (Topbar) — any page",
-        targets: [
-            {
-                root: "ytd-masthead",
-                probes: ["ytd-masthead #container", "ytd-masthead #start", "ytd-masthead #center", "ytd-masthead #end"],
-            },
-        ],
-    },
-    {
-        id: "guide-full",
-        label: "Guide (Full Sidebar) — Home",
-        navUrl: "https://www.youtube.com/",
-        targets: [
-            {
-                root: "#guide, ytd-guide-renderer",
-                probes: [
-                    "ytd-guide-entry-renderer",
-                    "ytd-guide-entry-renderer a.yt-simple-endpoint",
-                    "ytd-guide-section-renderer",
-                ],
-            },
-        ],
-    },
-    {
-        id: "guide-mini",
-        label: "Guide (Mini Sidebar) — Home",
-        navUrl: "https://www.youtube.com/",
-        targets: [
-            {
-                root: "ytd-mini-guide-renderer",
-                probes: ["ytd-mini-guide-entry-renderer", "ytd-mini-guide-entry-renderer a.yt-simple-endpoint"],
-            },
-        ],
-    },
-    {
-        id: "member-only-badge",
-        label: "Member-Only Badge — Home/Subscriptions",
-        navUrl: "https://www.youtube.com/feed/subscriptions",
-        targets: [
-            {
-                root: "ytd-rich-item-renderer",
-                // * Live lockup structure: member-only badge = badge-shape.ytBadgeShapeCommerce
-                // * (old badge-style-type-members-only is dead — probe-count 0 since 2026-08-23).
-                probes: ["badge-shape.ytBadgeShapeCommerce", ".ytLockupViewModelMetadata badge-shape"],
-            },
-        ],
-    },
-];
+/** Overlay row states (mirrors the component's internal status union). */
+type OverlayState = "pending" | "navigating" | "capturing" | "ok" | "fail" | "blocked";
 
 /** Metadata embedded in the fixture header (machine-readable via `<fixture-meta>`). */
 export interface FixtureMeta {
@@ -146,51 +59,206 @@ export interface FixtureMeta {
     url: string;
     /** Content locale at capture time. */
     locale: string;
-    /** Fixture-type preset id. */
+    /** Fixture stem (`scene` or `scene--variant`). */
     type: string;
-    /** Selector targets captured. */
-    targets: CaptureTarget[];
     /** Selector → match-count map (light DOM only; shadow-boundary selectors marked). */
     probeCounts: Record<string, { count: number; shadowBoundary: boolean }>;
 }
+
+const NAV_TIMEOUT_MS = 15000;
+/** Random per page load — the server uses it to reject a second capture tab. */
+const CLIENT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+let running = false;
+
+/**
+ * Returns a reason when the current page load is not pristine, else null.
+ *
+ * ! The automated path suppresses features at boot (clean capture mode in main.ts). The manual
+ *   menu paths cannot, so they must refuse to capture a page the userscript has already
+ *   transformed — otherwise the fixture bakes in our markers/shortened text.
+ *
+ * @returns Human-readable abort reason, or null when the state is clean.
+ */
+function dirtyPageReason(): string | null {
+    const tweaks = Boolean(store.getByPath("system.tweaksEnabled"));
+    const anonymize = Boolean(store.getByPath("system.anonymize"));
+    if (!tweaks && !anonymize) return null;
+    const active = [tweaks ? "Tweaks" : "", anonymize ? "Anonymize" : ""].filter(Boolean).join(" + ");
+    return (
+        `Fixture capture needs an unmodified YouTube DOM, but ${active} is active. ` +
+        "Disable it in the TM menu, reload the page, then start again " +
+        "(or use the automated run `npm run fixtures:capture`)."
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: Ingest transport (GM_xmlhttpRequest)
+// ─────────────────────────────────────────────────────────────────────────────
+// * GM_xmlhttpRequest instead of page fetch: YouTube's connect-src CSP blocks localhost, while
+//   the GM request runs in the extension context. The @grant/@connect header entries exist only
+//   in the dev build (vite.config.ts).
+// ! On any transport failure the batch falls back to the old download path per scene, so a dead
+//   ingest server never loses the run.
+
+/**
+ * Parses the launcher's hash coordinates.
+ *
+ * @param hash - Location hash at document-start (read before the SPA may rewrite it).
+ * @returns The server coordinates, or null when the page was opened without the launcher.
+ */
+export function readCaptureEnv(hash = location.hash): CaptureEnv | null {
+    const match = hash.match(CAPTURE_HASH_RE);
+    if (!match) return null;
+    return { base: `http://127.0.0.1:${match[1]}`, token: match[2] };
+}
+
+/**
+ * Performs a JSON request through GM_xmlhttpRequest.
+ *
+ * @param env     - Server coordinates.
+ * @param method  - HTTP method.
+ * @param path    - Path below the base URL.
+ * @param payload - JSON body (POST only).
+ * @returns The parsed response body.
+ */
+function ingestRequest<T>(env: CaptureEnv, method: "GET" | "POST", path: string, payload?: unknown): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        if (typeof GM_xmlhttpRequest !== "function") {
+            reject(new Error("GM_xmlhttpRequest is not available in this script build"));
+            return;
+        }
+        const url = `${env.base}${path}?token=${encodeURIComponent(env.token)}`;
+        GM_xmlhttpRequest({
+            method,
+            url,
+            data: payload === undefined ? undefined : JSON.stringify(payload),
+            headers: payload === undefined ? undefined : { "Content-Type": "application/json" },
+            timeout: 30000,
+            onload: (response) => {
+                if (response.status < 200 || response.status >= 300) {
+                    reject(new Error(`HTTP ${response.status}: ${response.responseText.slice(0, 200)}`));
+                    return;
+                }
+                try {
+                    resolve(JSON.parse(response.responseText) as T);
+                } catch {
+                    reject(new Error("invalid JSON response"));
+                }
+            },
+            onerror: (response) => reject(new Error(response.error ?? "network error")),
+            ontimeout: () => reject(new Error("request timed out")),
+        });
+    });
+}
+
+/**
+ * Loads the catalog from the ingest server, falling back to the embedded copy.
+ *
+ * @param env - Server coordinates (null = manual TM-menu run).
+ * @returns The validated catalog and its source.
+ */
+async function loadCatalog(env: CaptureEnv | null): Promise<{ catalog: SceneCatalog; source: "server" | "embedded" }> {
+    if (env) {
+        try {
+            const raw = await ingestRequest<unknown>(env, "GET", "/scenes.json");
+            return { catalog: parseCatalog(raw, "server catalog"), source: "server" };
+        } catch (error) {
+            console.warn("[capture] server catalog unavailable — using embedded catalog", error);
+        }
+    }
+    return { catalog: parseCatalog(scenesJson, "embedded catalog"), source: "embedded" };
+}
+
+/**
+ * Resolves the run selection (server selection for automated runs, all presets otherwise).
+ *
+ * @param env     - Server coordinates (null = manual run).
+ * @param catalog - The loaded catalog.
+ * @returns The ordered capture jobs.
+ */
+async function loadSelection(env: CaptureEnv | null, catalog: SceneCatalog): Promise<CaptureSelection[]> {
+    if (!env) return resolveSelection(catalog, []);
+    const response = await ingestRequest<{ entries?: unknown }>(env, "GET", "/selection");
+    if (!Array.isArray(response.entries)) throw new Error("selection response is malformed");
+    return response.entries.map((entry) => {
+        if (typeof entry !== "object" || entry === null) throw new Error("selection entry is malformed");
+        const record = entry as { sceneId?: unknown; variantId?: unknown; key?: unknown };
+        const sceneId = typeof record.sceneId === "string" ? record.sceneId : "";
+        const variantId = typeof record.variantId === "string" ? record.variantId : null;
+        const scene = findScene(catalog, sceneId);
+        if (!scene || !isCaptureable(scene)) throw new Error(`selection references unknown scene "${sceneId}"`);
+        if (variantId !== null && !(scene.variants ?? []).some((variant) => variant.id === variantId)) {
+            throw new Error(`selection references unknown variant "${variantId}" for "${sceneId}"`);
+        }
+        const key = fixtureStem(sceneId, variantId);
+        if (typeof record.key === "string" && record.key !== key) {
+            throw new Error(`selection key "${record.key}" does not match "${key}"`);
+        }
+        return { sceneId, variantId, key };
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: Fixture blob (unchanged format — consumed by the jsdom harness + E2E server)
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Walks an element and records which descendants cross a shadow-DOM boundary.
  *
  * @param root - The root element to walk.
- * @returns A set of selectors known to end in shadow DOM within this root (best-effort).
+ * @returns A set of tag names known to shadow-root inside this root (best-effort).
  */
 function detectShadowBoundaries(root: Element): Set<string> {
     const shadow = new Set<string>();
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let node: Node | null = walker.currentNode;
     while (node) {
-        if (node instanceof Element && node.shadowRoot) {
-            shadow.add(node.tagName.toLowerCase());
-        }
+        if (node instanceof Element && node.shadowRoot) shadow.add(node.tagName.toLowerCase());
         node = walker.nextNode();
     }
     return shadow;
 }
 
 /**
- * Extracts the computed styles of an element, filtered to properties carrying `!important` or
- * layout-critical values (display, font-size, width, height, text-align, etc.).
+ * Extracts layout-relevant computed styles of an element as a comment block.
  *
  * @param el - The element to inspect.
- * @returns A compact CSS-text block of relevant computed declarations.
+ * @returns A compact CSS-comment block of relevant computed declarations.
  */
 function extractComputedStyles(el: Element): string {
     const cs = getComputedStyle(el);
     const props = [
         "display",
+        "flex",
+        "flex-direction",
+        "flex-wrap",
+        "align-items",
+        "justify-content",
+        "order",
+        "box-sizing",
+        "position",
+        "top",
+        "overflow",
+        "contain",
+        "transform",
+        "aspect-ratio",
+        "object-fit",
+        "grid-template-columns",
+        "grid-auto-rows",
         "font-size",
         "line-height",
         "text-align",
         "width",
+        "max-width",
         "height",
+        "max-height",
         "min-width",
+        "min-height",
         "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "margin-top",
         "margin-left",
         "margin-right",
         "color",
@@ -207,29 +275,33 @@ function extractComputedStyles(el: Element): string {
 }
 
 /**
- * Builds the self-contained fixture HTML blob: header comment + `<fixture-meta>` + computed
- * styles + captured DOM.
+ * Builds the self-contained fixture HTML blob.
  *
  * @param meta    - The capture metadata.
  * @param domHtml - The captured outerHTML of all target roots.
  * @param styles  - The extracted computed-style text.
+ * @param via     - Transport used for this capture (header hint only).
  * @returns The full `.fixture.html` content.
  */
-function buildFixtureBlob(meta: FixtureMeta, domHtml: string, styles: string): string {
+function buildFixtureBlob(meta: FixtureMeta, domHtml: string, styles: string, via: "ingest" | "download"): string {
     const header = [
         `<!-- FIXTURE: ${meta.type} | captured: ${meta.captured} | url: ${meta.url} | locale: ${meta.locale}`,
-        `     | capture-tool: dev/capture.ts`,
+        `     | capture-tool: dev/capture.ts (${via})`,
         `     | probe-counts: ${JSON.stringify(meta.probeCounts)}`,
-        `     | recapture: run build:dev → TM menu "Capture All Fixtures" → paste over this file`,
+        `     | recapture: npm run fixtures:capture`,
         `-->`,
     ].join("\n");
-    const metaTag = `<fixture-meta data-captured="${meta.captured}" data-locale="${meta.locale}" data-url="${meta.url}" data-type="${meta.type}" data-probe-counts='${JSON.stringify(meta.probeCounts)}'></fixture-meta>`;
+    // * Escape single quotes as JSON \u0027: the attribute is single-quoted, so an apostrophe in a
+    // * probe selector (e.g. a[href^='/watch?v=']) would terminate it and the ingest would reject
+    // * the blob as "missing <fixture-meta>". JSON.parse decodes \u0027 back to the original.
+    const probeCountsJson = JSON.stringify(meta.probeCounts).replace(/'/g, "\\u0027");
+    const metaTag = `<fixture-meta data-captured="${meta.captured}" data-locale="${meta.locale}" data-url="${meta.url}" data-type="${meta.type}" data-probe-counts='${probeCountsJson}'></fixture-meta>`;
     const styleBlock = styles ? `<style id="fixture-computed" data-yt-tweaks-fixture>\n${styles}\n</style>` : "";
     return `${header}\n${metaTag}\n${styleBlock}\n<!-- captured DOM -->\n${domHtml}\n`;
 }
 
 /**
- * Triggers an auto-download of the fixture blob as a `.fixture.html` file.
+ * Triggers an auto-download of the fixture blob (manual-run fallback).
  *
  * @param filename - The download filename.
  * @param content  - The fixture HTML content.
@@ -244,90 +316,9 @@ function downloadFixture(filename: string, content: string): void {
     URL.revokeObjectURL(url);
 }
 
-/**
- * Captures a fixture of the given preset type from the current live YouTube page.
- *
- * Walks each target's root selector, captures outerHTML + computed styles, records probe
- * match-counts and shadow-boundary markers, then auto-downloads the result.
- *
- * @param preset - The fixture-type preset to capture.
- * @returns The fixture filename that was downloaded, or null if no roots matched.
- */
-export function captureFixture(preset: FixtureTypePreset): string | null {
-    const now = new Date().toISOString().slice(0, 10);
-    const url = location.href;
-    const locale = document.documentElement.lang || "unknown";
-
-    const domParts: string[] = [];
-    const styleParts: string[] = [];
-    const probeCounts: Record<string, { count: number; shadowBoundary: boolean }> = {};
-
-    for (const target of preset.targets) {
-        const roots = document.querySelectorAll<HTMLElement>(target.root);
-        if (roots.length === 0) continue;
-        const shadowTags = detectShadowBoundaries(roots[0]);
-        for (const el of Array.from(roots)) {
-            domParts.push(el.outerHTML);
-            styleParts.push(extractComputedStyles(el));
-        }
-        for (const probe of target.probes ?? []) {
-            const count = document.querySelectorAll(probe).length;
-            // * Heuristic: if the probe selector targets a custom element known to shadow-root,
-            //   mark it as a shadow boundary (jsdom cannot reach inside).
-            const shadowBoundary = Array.from(shadowTags).some((tag) => probe.includes(tag));
-            probeCounts[probe] = { count, shadowBoundary };
-        }
-    }
-
-    if (domParts.length === 0) {
-        console.warn(`[capture] no roots matched for preset "${preset.id}"`);
-        return null;
-    }
-
-    const meta: FixtureMeta = {
-        captured: now,
-        url,
-        locale,
-        type: preset.id,
-        targets: preset.targets,
-        probeCounts,
-    };
-
-    const blob = buildFixtureBlob(meta, domParts.join("\n"), styleParts.join("\n"));
-    const filename = `${preset.id}.fixture.html`;
-    downloadFixture(filename, blob);
-    console.info(`[capture] downloaded ${filename} (${blob.length} chars)`, meta);
-    return filename;
-}
-
-/**
- * Looks up a fixture-type preset by id.
- *
- * @param id - The preset id.
- * @returns The preset, or undefined if not found.
- */
-export function getPreset(id: string): FixtureTypePreset | undefined {
-    return FIXTURE_PRESETS.find((p) => p.id === id);
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: Capture All — SPA-navigation batch (no reload, JS context survives)
+// MARK: Navigation + setup actions
 // ─────────────────────────────────────────────────────────────────────────────
-// * YouTube is a SPA. Navigating via `location.href` triggers a full reload → the running JS
-//   context dies → a single in-memory loop can't span pages. Instead, `captureAllSequential`
-//   navigates using YouTube's OWN client-side router by clicking real anchor links found in
-//   the sidebar/guide. SPA navigation keeps the JS context alive and fires `yt-navigate-finish`
-//   when the new page's content is ready — the loop awaits that event before capturing.
-//
-// * Flow per preset:
-//   1. If the preset's navUrl matches the current page → capture immediately.
-//   2. Else find an <a href="navUrl"> in the guide/sidebar and .click() it (SPA nav).
-//   3. Await `yt-navigate-finish` (or a timeout fallback) + a short render delay.
-//   4. captureFixture(preset) → auto-download.
-// * Presets without a navUrl (masthead) capture the current page without navigation.
-//
-// ! Runs in the real YouTube page via Tampermonkey (dev build). YouTube's bot detection blocks
-//   Playwright-driven capture, so this is the only reliable batch-capture path.
 
 /** Returns a promise resolving on the next `yt-navigate-finish` event, with a timeout fallback. */
 function waitForNavigateFinish(timeoutMs: number): Promise<void> {
@@ -338,12 +329,12 @@ function waitForNavigateFinish(timeoutMs: number): Promise<void> {
             done = true;
             window.removeEventListener("yt-navigate-finish", finish);
             clearTimeout(timer);
-            // * Short delay so grid items render after the nav event fires.
-            setTimeout(resolve, 1000);
+            // * Small attach delay: grid nodes mount just after the nav event.
+            setTimeout(resolve, 300);
         };
         window.addEventListener("yt-navigate-finish", finish, { once: true });
         const timer = setTimeout(() => {
-            console.warn(`[capture-all] yt-navigate-finish timeout after ${timeoutMs}ms — capturing anyway`);
+            console.warn(`[capture] yt-navigate-finish timeout after ${timeoutMs}ms — continuing`);
             finish();
         }, timeoutMs);
     });
@@ -351,10 +342,6 @@ function waitForNavigateFinish(timeoutMs: number): Promise<void> {
 
 /**
  * Triggers YouTube SPA navigation to the given URL by clicking a matching anchor link.
- *
- * Finds an `<a href="…">` whose pathname+search match the target URL, in the guide/sidebar or
- * anywhere in the document. A real click fires YouTube's client-side router → SPA nav (no
- * reload) → `yt-navigate-finish`.
  *
  * @param targetUrl - The absolute YouTube URL to navigate to.
  * @returns True if a matching anchor was found and clicked.
@@ -366,7 +353,6 @@ function spaNavigate(targetUrl: string): boolean {
     } catch {
         return false;
     }
-    // * Search the guide/sidebar first (the most reliable nav source), then the whole document.
     const links = Array.from(
         document.querySelectorAll<HTMLAnchorElement>("#guide a, ytd-guide-renderer a, #contentContainer a, a"),
     );
@@ -379,10 +365,10 @@ function spaNavigate(targetUrl: string): boolean {
         }
     });
     if (!match) {
-        console.warn(`[capture-all] no anchor link found for ${targetUrl}`);
+        console.warn(`[capture] no anchor link found for ${targetUrl}`);
         return false;
     }
-    console.info(`[capture-all] clicking SPA link → ${targetUrl}`);
+    console.info(`[capture] clicking SPA link → ${targetUrl}`);
     match.click();
     return true;
 }
@@ -404,57 +390,362 @@ function samePage(a: string, b: string): boolean {
     }
 }
 
+/**
+ * Checks whether the current page matches the scene's nav target.
+ *
+ * Search scenes may add extra query params (`sp`, `persist_gl`, …), so they are matched on
+ * pathname + `search_query` instead of an exact search string.
+ *
+ * @param navUrl  - Expected URL.
+ * @param actions - Scene/variant actions (detects the search case).
+ * @returns True when the current page satisfies the nav target.
+ */
+function navigationMatches(navUrl: string, actions: CaptureAction[]): boolean {
+    try {
+        const target = new URL(navUrl, "https://www.youtube.com");
+        const current = new URL(location.href, "https://www.youtube.com");
+        if (current.pathname !== target.pathname) return false;
+        if (actions.some((action) => action.type === "search")) {
+            const query = target.searchParams.get("search_query");
+            return query === null || current.searchParams.get("search_query") === query;
+        }
+        return current.search === target.search;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Submits a search query through YouTube's own search box (SPA, no reload).
+ *
+ * ! The 2026 masthead uses `<yt-searchbox>` with `input.ytSearchboxComponentInput`; the old
+ *   `input#search` / `ytd-searchbox` selectors no longer match. Keep both for older layouts.
+ *
+ * @param query - The search string.
+ */
+async function spaSearch(query: string): Promise<void> {
+    const input = document.querySelector<HTMLInputElement>(
+        "input.ytSearchboxComponentInput, input[name='search_query'], ytd-searchbox input#search, input#search",
+    );
+    if (!input) throw new Error("search input not found");
+    input.focus();
+    // * Native setter + input event: the component reads the value through its own listener.
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, query);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    // * Enter first: both the old and new search box intercept it for SPA navigation. The button
+    //   is only the fallback (a native form submit there would reload and kill the batch).
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+    await waitForNavigateFinish(NAV_TIMEOUT_MS);
+    if (currentSearchQuery() !== query) {
+        document
+            .querySelector<HTMLElement>(
+                "button.ytSearchboxComponentSearchButton, button#search-icon-legacy, ytd-searchbox button",
+            )
+            ?.click();
+        await waitForNavigateFinish(NAV_TIMEOUT_MS);
+    }
+}
+
+/** Returns the current `search_query` URL parameter (empty string when absent). */
+function currentSearchQuery(): string {
+    return new URL(location.href, "https://www.youtube.com").searchParams.get("search_query") ?? "";
+}
+
+/**
+ * Executes one declarative setup action.
+ *
+ * @param action - The catalog action.
+ */
+async function runAction(action: CaptureAction): Promise<void> {
+    switch (action.type) {
+        case "wait":
+            await new Promise((resolve) => setTimeout(resolve, action.ms));
+            return;
+        case "scroll": {
+            const amount = action.amount ?? Math.round(window.innerHeight * 0.9);
+            for (let i = 0; i < action.times; i += 1) {
+                window.scrollBy({ top: amount, behavior: "instant" as ScrollBehavior });
+                await new Promise((resolve) => setTimeout(resolve, 300));
+            }
+            return;
+        }
+        case "click": {
+            if (action.ifSelectorMissing && document.querySelector(action.ifSelectorMissing)) {
+                console.info(`[capture] click skipped (${action.ifSelectorMissing} already present)`);
+                return;
+            }
+            if (action.ifSelectorPresent && !document.querySelector(action.ifSelectorPresent)) {
+                console.info(`[capture] click skipped (${action.ifSelectorPresent} absent)`);
+                return;
+            }
+            const el = document.querySelector<HTMLElement>(action.selector);
+            if (!el) {
+                if (action.optional) {
+                    console.info(`[capture] optional click skipped (missing): ${action.selector}`);
+                    return;
+                }
+                throw new Error(`click target not found: ${action.selector}`);
+            }
+            el.click();
+            await new Promise((resolve) => setTimeout(resolve, action.waitAfterMs ?? 300));
+            return;
+        }
+        case "search":
+            await spaSearch(action.query);
+            return;
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: CaptureOverlay — Svelte-backed progress UI for the capture-all batch
+// MARK: Capture
 // ─────────────────────────────────────────────────────────────────────────────
-// * Mounts CaptureProgress.svelte in document.body (survives YouTube SPA nav — body is not
-//   wiped by SPA route changes). Drives reactivity by mutating the bound statuses array + done
-//   flag; Svelte 5's $bindable props pick up the mutations and re-render live.
+
+/**
+ * Captures the configured targets from the current DOM.
+ *
+ * * `stylesOnly` targets contribute computed styles but no `outerHTML` — a parent target
+ *   already carries their subtree, so the fixture stays one copy of the DOM.
+ *
+ * @param targets - Target definitions for the scene/variant.
+ * @returns Captured DOM, computed styles and probe counts; null when no root matched.
+ */
+function captureTargets(targets: CaptureTarget[]): {
+    dom: string;
+    styles: string;
+    probeCounts: Record<string, { count: number; shadowBoundary: boolean }>;
+} | null {
+    const domParts: string[] = [];
+    const styleParts: string[] = [];
+    const probeSpecs: { probes: string[]; roots: HTMLElement[]; shadowTags: Set<string> }[] = [];
+
+    for (const target of targets) {
+        const all = Array.from(document.querySelectorAll<HTMLElement>(target.root));
+        if (all.length === 0) continue;
+        const roots = target.limit && target.limit > 0 ? all.slice(0, target.limit) : all;
+        const shadowTags = detectShadowBoundaries(roots[0]);
+        for (const el of roots) {
+            if (!target.stylesOnly) domParts.push(el.outerHTML);
+            const styles = extractComputedStyles(el);
+            // * Prefix styles-only blocks: `#primary` and `#secondary` are both `div`, so the
+            //   per-declaration tags alone cannot tell them apart in the fixture.
+            styleParts.push(target.stylesOnly ? `/* ${target.root} */\n${styles}` : styles);
+        }
+        probeSpecs.push({ probes: target.probes ?? [], roots, shadowTags });
+    }
+
+    if (domParts.length === 0 && styleParts.length === 0) return null;
+    const dom = domParts.join("\n");
+
+    // * Count probes on the captured roots directly — NOT via `innerHTML` (YouTube enforces
+    //   Trusted Types: assigning a string to innerHTML throws "Sink type mismatch ... CSP").
+    //   Summing per root matches the serialized fixture, including nested roots captured twice
+    //   (#guide and its descendant ytd-guide-renderer), which is what the fixture tests load.
+    const probeCounts: Record<string, { count: number; shadowBoundary: boolean }> = {};
+    for (const { probes, roots, shadowTags } of probeSpecs) {
+        for (const probe of probes) {
+            const count = roots.reduce((sum, root) => sum + root.querySelectorAll(probe).length, 0);
+            const shadowBoundary = Array.from(shadowTags).some((tag) => probe.includes(tag));
+            probeCounts[probe] = { count, shadowBoundary };
+        }
+    }
+
+    return { dom, styles: styleParts.join("\n"), probeCounts };
+}
+
+/**
+ * Runs one selection: navigation, guards, actions, readiness, capture, transport.
+ *
+ * @param scene     - The scene definition.
+ * @param entry     - The resolved selection.
+ * @param env       - Server coordinates (null = manual download mode).
+ * @param overlay   - Progress overlay handle.
+ * @param skipNavigation - True for the "capture current page" menu path (user already navigated).
+ * @returns The scene outcome.
+ */
+async function captureSelection(
+    scene: Scene,
+    entry: CaptureSelection,
+    env: CaptureEnv | null,
+    overlay: CaptureOverlay,
+    skipNavigation = false,
+): Promise<CaptureRunResult> {
+    const variantId = entry.variantId;
+    const variant = variantId === null ? undefined : (scene.variants ?? []).find((v) => v.id === variantId);
+    const requires = [...(scene.requires ?? []), ...(variant?.requires ?? [])];
+    const actions = [...(scene.actions ?? []), ...(variant?.actions ?? [])];
+    const waitForSpec = variant?.waitFor ?? scene.waitFor;
+    const settleMs = variant?.settleMs ?? scene.settleMs ?? 300;
+    const targets = resolveTargets(scene, variantId);
+
+    const blocked = (reason: string): CaptureRunResult => {
+        overlay.update(entry.key, "blocked", null, reason);
+        return { key: entry.key, status: "blocked", filename: null, bytes: 0, reason };
+    };
+    const failed = (reason: string): CaptureRunResult => {
+        overlay.update(entry.key, "fail", null, reason);
+        return { key: entry.key, status: "fail", filename: null, bytes: 0, reason };
+    };
+
+    overlay.update(entry.key, "navigating");
+    if (!skipNavigation && scene.nav && !samePage(location.href, scene.nav.url)) {
+        const clicked = spaNavigate(scene.nav.url);
+        if (clicked) {
+            await waitForNavigateFinish(NAV_TIMEOUT_MS);
+        } else if (!actions.some((action) => action.type === "search")) {
+            // * No anchor and no action that navigates: capturing the current page would produce a
+            //   wrong fixture under the right name — exactly the failure guards exist to prevent.
+            return blocked(`Navigation failed (no SPA link for ${scene.nav.url})`);
+        }
+    }
+    if (scene.nav && actions.every((a) => a.type !== "search") && !navigationMatches(scene.nav.url, actions)) {
+        return blocked(`URL mismatch: ${location.pathname}${location.search} ≠ ${scene.nav.url}`);
+    }
+    // * Guards before actions: a logged-out page should not run login-dependent setup steps.
+    //   Poll briefly — masthead chrome (avatar) renders after the nav event.
+    const unmet = await waitForRequires(document, requires);
+    if (unmet.length > 0) return blocked(unmet.join("; "));
+
+    for (const action of actions) {
+        try {
+            await runAction(action);
+        } catch (error) {
+            return failed(error instanceof Error ? error.message : String(error));
+        }
+    }
+
+    if (scene.nav && !navigationMatches(scene.nav.url, actions)) {
+        return blocked(`Navigation failed: ${location.pathname}${location.search} ≠ ${scene.nav.url}`);
+    }
+
+    overlay.update(entry.key, "capturing");
+    if (waitForSpec) {
+        const ready = await waitFor(document, waitForSpec);
+        if (!ready) return failed(`Readiness-Timeout (${waitForSpec.selector})`);
+    }
+    const firstRoot = targets.length > 0 ? document.querySelector(targets[0].root) : null;
+    const settled = await settle(firstRoot ? [firstRoot] : [], settleMs);
+    if (!settled) {
+        console.warn(`[capture] settle timeout for "${entry.key}" — capturing anyway`);
+    }
+
+    const captured = captureTargets(targets);
+    if (!captured) return failed("no target roots found");
+
+    const markers = findTweakMarkers(captured.dom);
+    if (markers.length > 0) {
+        return failed(`Fixture contains tweaks markers (${markers.join(", ")}) — page was not clean`);
+    }
+
+    const missing = missingRequiredProbes(targets, captured.probeCounts);
+    if (missing.length > 0) return failed(`missing required probes: ${missing.join(", ")}`);
+
+    const meta: FixtureMeta = {
+        captured: new Date().toISOString().slice(0, 10),
+        // * Never embed the launcher hash: it carries the per-run ingest token.
+        url: `${location.origin}${location.pathname}${location.search}`,
+        locale: document.documentElement.lang || "unknown",
+        type: entry.key,
+        probeCounts: captured.probeCounts,
+    };
+
+    if (env) {
+        const blob = buildFixtureBlob(meta, captured.dom, captured.styles, "ingest");
+        try {
+            const response = await ingestRequest<{ filename?: unknown; bytes?: unknown }>(env, "POST", "/ingest", {
+                clientId: CLIENT_ID,
+                artifactSha: __BUILD_SHA__,
+                sceneId: entry.sceneId,
+                variantId,
+                html: blob,
+            });
+            const filename = typeof response.filename === "string" ? response.filename : `${entry.key}.fixture.html`;
+            const bytes = typeof response.bytes === "number" ? response.bytes : blob.length;
+            overlay.update(entry.key, "ok", filename, null);
+            return { key: entry.key, status: "ok", filename, bytes, reason: null };
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            // * A conflicting tab must not trigger the download fallback for every scene — that
+            //   would drop a full duplicate set into the download folder. Abort instead.
+            if (/^HTTP 409/.test(reason)) {
+                return blocked("Conflict: another capture tab owns this run");
+            }
+            console.warn(`[capture] ingest failed for "${entry.key}" — download fallback`, error);
+            const blob = buildFixtureBlob(meta, captured.dom, captured.styles, "download");
+            const filename = `${entry.key}.fixture.html`;
+            downloadFixture(filename, blob);
+            overlay.update(entry.key, "ok", filename, `download-fallback: ${reason}`);
+            return {
+                key: entry.key,
+                status: "ok",
+                filename,
+                bytes: blob.length,
+                reason: `download-fallback: ${reason}`,
+            };
+        }
+    }
+
+    const blob = buildFixtureBlob(meta, captured.dom, captured.styles, "download");
+    const filename = `${entry.key}.fixture.html`;
+    downloadFixture(filename, blob);
+    overlay.update(entry.key, "ok", filename, null);
+    return { key: entry.key, status: "ok", filename, bytes: blob.length, reason: null };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: CaptureOverlay — Svelte-backed progress UI for the batch
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Manages the CaptureProgress overlay lifecycle + live status updates.
  *
- * Mount/unmount pattern mirrors main.ts openSettings/closeSettings. The component owns its
- * reactive state internally; CaptureOverlay calls the component's exported imperative methods
- * (update/done) to drive live re-renders. done() shows instructions + close button; close()
- * unmounts the component.
+ * Mount/unmount pattern mirrors main.ts openSettings/closeSettings. Body is not wiped by SPA
+ * navigation, so the overlay survives the batch's route changes.
  */
 class CaptureOverlay {
     private app: ReturnType<typeof mount> | null = null;
     private target: HTMLDivElement | null = null;
 
-    /** Mounts the CaptureProgress component in document.body. */
-    mount(): void {
+    /**
+     * Mounts the progress component.
+     *
+     * @param items     - Overlay rows (one per selection).
+     * @param transport - Active transport, controls the closing instructions.
+     */
+    mount(items: { id: string; label: string }[], transport: "ingest" | "download"): void {
         if (this.app) return;
         this.target = document.createElement("div");
         document.body.append(this.target);
         this.app = mount(CaptureProgress as unknown as Component, {
             target: this.target,
             props: {
-                presets: FIXTURE_PRESETS,
+                items,
+                transport,
                 onClose: () => this.close(),
             },
         });
     }
 
     /**
-     * Updates a preset's status (live — Svelte re-renders via the component's internal $state).
+     * Updates a selection's status.
      *
-     * @param id       - Preset id (must match a FIXTURE_PRESETS entry).
-     * @param state    - New state (navigating/capturing/ok/fail).
-     * @param filename - Downloaded filename (for ok state), else null.
+     * @param id       - Selection key.
+     * @param state    - New state.
+     * @param filename - Written/downloaded filename (ok state), else null.
+     * @param reason   - Blocked/failed reason or fallback note.
      */
-    update(
-        id: string,
-        state: "pending" | "navigating" | "capturing" | "ok" | "fail",
-        filename: string | null = null,
-    ): void {
-        // * Svelte 5 mount() returns the component instance; exported functions are accessible
-        //   as methods on the returned object.
+    update(id: string, state: OverlayState, filename: string | null = null, reason: string | null = null): void {
         const api = this.app as unknown as {
-            update: (id: string, state: string, filename: string | null) => void;
+            update: (id: string, state: string, filename: string | null, reason: string | null) => void;
         } | null;
-        api?.update(id, state, filename);
+        api?.update(id, state, filename, reason);
+    }
+
+    /** Marks every row as failed (catalog/selection could not be loaded). */
+    failAll(reason: string): void {
+        const api = this.app as unknown as { failAll: (reason: string) => void } | null;
+        api?.failAll(reason);
     }
 
     /** Marks the batch as done — shows instructions + close button. */
@@ -463,7 +754,7 @@ class CaptureOverlay {
         api?.done();
     }
 
-    /** Unmounts the overlay + removes the target node. Called on close-button click. */
+    /** Unmounts the overlay + removes the target node. */
     close(): void {
         if (!this.app || !this.target) return;
         try {
@@ -477,56 +768,189 @@ class CaptureOverlay {
     }
 }
 
-/**
- * Captures ALL fixture presets sequentially via YouTube SPA navigation.
- *
- * One-click batch capture: for each preset, navigates to its `navUrl` (or captures the current
- * page when navUrl is absent/matching), waits for `yt-navigate-finish` + render delay, then
- * auto-downloads the fixture. SPA navigation keeps the JS context alive across pages.
- *
- * ! Must run in the real YouTube page (Tampermonkey, dev build). Playwright capture is blocked
- *   by YouTube's bot detection.
- *
- * @returns A summary of captured fixture filenames (or null where a preset matched no roots).
- */
-export async function captureAllSequential(): Promise<Record<string, string | null>> {
-    const results: Record<string, string | null> = {};
-    console.info(`[capture-all] starting — ${FIXTURE_PRESETS.length} presets`);
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: Batch
+// ─────────────────────────────────────────────────────────────────────────────
 
-    // * Progress overlay (Svelte component mounted in body — survives SPA nav). Shows live
-    //   per-preset status + progress bar + post-batch instructions. Replaces the old alert-based
-    //   feedback (alerts block, trigger Firefox multi-popup warnings, can't show live status).
-    const overlay = new CaptureOverlay();
-    overlay.mount();
-    for (const preset of FIXTURE_PRESETS) {
-        overlay.update(preset.id, "navigating");
-        console.info(`[capture-all] "${preset.id}" (${preset.label})`);
-        try {
-            // * If the preset targets a different page, SPA-navigate there first.
-            if (preset.navUrl && !samePage(location.href, preset.navUrl)) {
-                const clicked = spaNavigate(preset.navUrl);
-                if (clicked) {
-                    await waitForNavigateFinish(15000);
-                } else {
-                    // * Fallback: no matching anchor found. Do NOT hard-navigate — a full
-                    //   reload kills the JS context and the batch loop with it. Capture the
-                    //   current page instead and log, so the run still yields a fixture.
-                    console.warn(`[capture-all] SPA nav failed for "${preset.id}" — capturing current page`);
-                }
-            }
-            overlay.update(preset.id, "capturing");
-            const filename = captureFixture(preset);
-            results[preset.id] = filename;
-            overlay.update(preset.id, filename ? "ok" : "fail", filename);
-            console.info(`[capture-all] "${preset.id}" → ${filename ?? "(no roots matched)"}`);
-        } catch (e) {
-            console.error(`[capture-all] "${preset.id}" failed:`, e);
-            results[preset.id] = null;
-            overlay.update(preset.id, "fail");
+/**
+ * Captures the selected scenes sequentially via YouTube SPA navigation.
+ *
+ * @param env - Ingest-server coordinates; null = manual TM-menu run (downloads files).
+ * @returns One result per selection.
+ */
+export async function captureAllSequential(env: CaptureEnv | null = null): Promise<CaptureRunResult[]> {
+    if (running) {
+        console.warn("[capture] a batch is already running — ignoring");
+        return [];
+    }
+    if (env === null) {
+        const dirty = dirtyPageReason();
+        if (dirty !== null) {
+            window.alert(dirty);
+            return [];
         }
     }
-    const ok = Object.values(results).filter((v) => v !== null).length;
-    console.info(`[capture-all] done — ${ok}/${FIXTURE_PRESETS.length} succeeded`, results);
-    overlay.done();
-    return results;
+    running = true;
+    const overlay = new CaptureOverlay();
+    try {
+        let catalog: SceneCatalog;
+        let selection: CaptureSelection[];
+        let activeEnv = env;
+        try {
+            const loaded = await loadCatalog(env);
+            catalog = loaded.catalog;
+            if (loaded.source === "embedded" && env) {
+                // * Server unreachable: fall back to the manual download path (all base presets).
+                //   Downloads never overwrite fixtures, so this is safe even without a selection.
+                console.warn("[capture] ingest server unreachable — manual download mode");
+                activeEnv = null;
+            }
+            selection = await loadSelection(activeEnv, catalog);
+        } catch (error) {
+            // * Config errors (server reachable but selection/catalog invalid) must not silently
+            //   fall back to "all presets" — the launcher selected specific scenes.
+            console.error("[capture] could not load catalog/selection", error);
+            overlay.mount([], "download");
+            overlay.failAll(error instanceof Error ? error.message : String(error));
+            overlay.done();
+            return [];
+        }
+
+        const items = selection.map((entry) => {
+            const scene = findScene(catalog, entry.sceneId);
+            return { id: entry.key, label: scene ? selectionLabel(scene, entry.variantId) : entry.key };
+        });
+        const transport: "ingest" | "download" = activeEnv ? "ingest" : "download";
+        overlay.mount(items, transport);
+        console.info(`[capture] starting — ${selection.length} scene(s), transport=${transport}`);
+
+        const results: CaptureRunResult[] = [];
+        for (let index = 0; index < selection.length; index += 1) {
+            const entry = selection[index];
+            const scene = findScene(catalog, entry.sceneId);
+            if (!scene) continue;
+            console.info(`[capture] "${entry.key}" (${scene.label})`);
+            let result: CaptureRunResult;
+            try {
+                result = await captureSelection(scene, entry, activeEnv, overlay);
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                console.error(`[capture] "${entry.key}" failed:`, error);
+                overlay.update(entry.key, "fail", null, reason);
+                result = { key: entry.key, status: "fail", filename: null, bytes: 0, reason };
+            }
+            results.push(result);
+            if (result.reason?.startsWith("Conflict:")) {
+                console.warn(`[capture] aborting the run — ${result.reason}`);
+                for (const rest of selection.slice(index + 1)) {
+                    overlay.update(rest.key, "blocked", null, result.reason);
+                    results.push({ key: rest.key, status: "skipped", filename: null, bytes: 0, reason: result.reason });
+                }
+                break;
+            }
+        }
+
+        if (activeEnv) {
+            try {
+                await ingestRequest(activeEnv, "POST", "/done", {
+                    clientId: CLIENT_ID,
+                    artifactSha: __BUILD_SHA__,
+                    results,
+                });
+            } catch (error) {
+                console.error("[capture] could not post the run summary", error);
+            }
+        }
+
+        const ok = results.filter((result) => result.status === "ok").length;
+        console.info(`[capture] done — ${ok}/${selection.length} succeeded`, results);
+        overlay.done();
+        return results;
+    } finally {
+        running = false;
+    }
+}
+
+/**
+ * Manual single-scene capture on the current tab (TM menu).
+ *
+ * ! Escape hatch for scenes the batch cannot navigate to (no matching SPA anchor, e.g. a channel
+ *   page) and for state variants: navigate the tab yourself, then pick the scene. Guards and the
+ *   URL assertion still run, so a wrong page is blocked instead of written.
+ */
+export function captureSceneOnCurrentPage(): void {
+    if (running) {
+        console.warn("[capture] a batch is already running — ignoring");
+        return;
+    }
+    const dirty = dirtyPageReason();
+    if (dirty !== null) {
+        window.alert(dirty);
+        return;
+    }
+    let catalog: SceneCatalog;
+    try {
+        catalog = parseCatalog(scenesJson, "embedded catalog");
+    } catch (error) {
+        window.alert(`Invalid fixture catalog: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+    }
+
+    const keys = catalog.scenes
+        .filter(isCaptureable)
+        .flatMap((scene) => [scene.id, ...(scene.variants ?? []).map((variant) => `${scene.id}--${variant.id}`)]);
+    const input = window.prompt(`Capture fixture scene in the current tab:\n${keys.join(", ")}`, "");
+    if (input === null || input.trim() === "") return;
+
+    const raw = input.trim();
+    const [sceneId, variantId] = raw.includes("--")
+        ? (raw.split("--") as [string, string])
+        : raw.includes(":")
+          ? (raw.split(":") as [string, string])
+          : [raw, null];
+    const scene = findScene(catalog, sceneId);
+    if (!scene || !isCaptureable(scene)) {
+        window.alert(`Unknown scene: ${raw}`);
+        return;
+    }
+    if (variantId !== null && !(scene.variants ?? []).some((variant) => variant.id === variantId)) {
+        window.alert(`Unknown variant "${variantId}" for "${sceneId}"`);
+        return;
+    }
+
+    const entry: CaptureSelection = { sceneId, variantId, key: fixtureStem(sceneId, variantId) };
+    running = true;
+    const overlay = new CaptureOverlay();
+    overlay.mount([{ id: entry.key, label: selectionLabel(scene, variantId) }], "download");
+    void captureSelection(scene, entry, null, overlay, true)
+        .catch((error) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            console.error("[capture] manual scene capture failed", error);
+            overlay.update(entry.key, "fail", null, reason);
+        })
+        .finally(() => {
+            running = false;
+            overlay.done();
+        });
+}
+
+/**
+ * Auto-start hook for the launcher-opened page.
+ *
+ * ! Reads the hash synchronously at document-start (YouTube's SPA may rewrite it later), then
+ *   defers the batch until the document has loaded and `document.body` exists.
+ *
+ * @returns True when a launcher hash was found and a batch was scheduled.
+ */
+export function startCaptureFromHash(): boolean {
+    const env = readCaptureEnv();
+    if (!env) return false;
+    const start = (): void => {
+        void captureAllSequential(env).catch((error) => {
+            console.error("[capture] auto-start failed", error);
+        });
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    return true;
 }

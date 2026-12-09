@@ -20,6 +20,7 @@ vi.mock("../observer", () => {
     const startObserver = vi.fn();
     const stopObserver = vi.fn();
     const runAll = vi.fn();
+    const applyAllLive = vi.fn();
     const mockSettings = { system: { tweaksEnabled: true, anonymize: false } };
     return {
         // * Getter so `currentSettings` always reads the live mockSettings object.
@@ -30,8 +31,14 @@ vi.mock("../observer", () => {
         startObserver,
         stopObserver,
         runAll,
+        applyAllLive,
         __mockSettings: mockSettings,
     };
+});
+
+vi.mock("../next", () => {
+    const resetNextCore = vi.fn();
+    return { resetNextCore };
 });
 
 vi.mock("../css", () => {
@@ -75,6 +82,7 @@ const mockSettings = (
     observerMock as unknown as { __mockSettings: { system: { tweaksEnabled: boolean; anonymize: boolean } } }
 ).__mockSettings;
 const applyCSS = (cssMock as unknown as { applyCSS: ReturnType<typeof vi.fn> }).applyCSS;
+const applyAllLive = (observerMock as unknown as { applyAllLive: ReturnType<typeof vi.fn> }).applyAllLive;
 const restoreAll = (registryMock as unknown as { restoreAll: ReturnType<typeof vi.fn> }).restoreAll;
 const storeMockRec = storeMock as unknown as {
     store: { setByPath: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn> };
@@ -88,6 +96,7 @@ describe("system-toggle (kill-switch)", () => {
         stopObserver.mockClear();
         runAll.mockClear();
         applyCSS.mockClear();
+        applyAllLive.mockClear();
         restoreAll.mockClear();
         setByPath.mockClear();
         save.mockClear();
@@ -107,7 +116,7 @@ describe("system-toggle (kill-switch)", () => {
     describe("applyToggleState(true)", () => {
         it("applies CSS, starts observer, runs all features", () => {
             applyToggleState(true);
-            expect(applyCSS).toHaveBeenCalledOnce();
+            expect(applyAllLive).toHaveBeenCalledOnce();
             expect(startObserver).toHaveBeenCalledOnce();
             expect(runAll).toHaveBeenCalledOnce();
         });

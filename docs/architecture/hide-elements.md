@@ -13,7 +13,7 @@ flowchart TB
     IDX["features/index.ts<br/>registerFeature(hideElementsFeature)"]
   end
   subgraph GUI["gui/"]
-    TAB["tabs/VideoItemTab.svelte<br/>section: hide-elements (Super-Switch)"]
+    TAB["model/catalog.ts<br/>section: meta-row (zone metaRow)"]
   end
   subgraph YouTubeDOM["YouTube lockup DOM (live 2026-09-12)"]
     META[".ytLockupViewModelMetadata<br/>(stable lockup metadata scope)"]
@@ -65,13 +65,14 @@ flowchart TB
 
 - Feature: `src/lib/core/features/hide-elements.ts`
 - Settings: `src/lib/core/settings.ts` (`HideElementsSettings`, `DEFAULT_SETTINGS.hideElements`)
-- GUI: `src/lib/gui/tabs/VideoItemTab.svelte` (section `hide-elements`),
+- GUI: `src/lib/gui/model/catalog.ts` (section `meta-row`, gate `zones.metaRow`),
   `src/lib/gui/navigation/categories.ts` (video-item sections)
 - Tests: `src/lib/core/__tests__/hide-elements.test.ts` (incl. selector verification
   against the captured home-grid DOM), `e2e/tests/css-injection.spec.ts`
 - Decision record: [ADR 0001 — marker attribute over inline style](../adr/0001-marker-attribute-over-inline-style.md)
   (why pure CSS instead of a DOM pass)
+- Design rules: [design-contracts.md](design-contracts.md)
 - DOM fixtures: `src/lib/core/__fixtures__/home-grid-item.fixture.html`,
   `src/lib/core/__fixtures__/watch-recommendations.fixture.html` (captured 2026-08-23)
 
-Verified: 2026-10-19 — against `src/lib/core/features/hide-elements.ts` (compound `["Bestätigt", "Verified"]` aria-label selector), `src/lib/core/settings.ts` (`HideElementsSettings`), `src/lib/gui/tabs/VideoItemTab.svelte` (section `hide-elements`) @ working tree (re-checked 2026-10-24 after the meta-split change: feature + slice untouched; re-checked 2026-10-25 after the wording pass: VideoItemTab lost only the hideVerifiedBadge Field `desc` prop — path + Super-Switch structure unchanged; re-checked 2026-10-25 after the ADR 0007 defaults change: DEFAULT_SETTINGS.hideElements now ships hideVerifiedBadge true — selector + gating unchanged; settings.ts comment-only re-pass, no behavior change)
+Verified: 2026-11-18 — against `src/lib/core/features/hide-elements.ts` (compound `["Bestätigt", "Verified"]` aria-label selector), `src/lib/core/settings.ts` (`HideElementsSettings`), `src/lib/gui/model/catalog.ts` (section `hide-elements`) @ working tree (re-checked 2026-10-24 after the meta-split change: feature + slice untouched; re-checked 2026-10-25 after the wording pass: VideoItemTab lost only the hideVerifiedBadge Field `desc` prop — path + Super-Switch structure unchanged; re-checked 2026-10-25 after the ADR 0007 defaults change: DEFAULT_SETTINGS.hideElements now ships hideVerifiedBadge true — selector + gating unchanged; settings.ts comment-only re-pass, no behavior change; 2026-11-18: section `meta-row`, `areaKey: zones.metaRow` (see [field-model.md](field-model.md)), selector + gating unchanged; 2026-11-18 — ADR consolidation (links repointed, rules moved to design-contracts.md)

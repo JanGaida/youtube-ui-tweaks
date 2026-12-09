@@ -1,8 +1,10 @@
 # ADR 0003: Fixture-based testing — capture in real browser, E2E against local fixtures
 
-- Status: accepted (2026-08, re-verified 2026-09-09)
+- Status: accepted (2026-08, re-verified 2026-09-09; amended 2026-12-08 — capture mechanism
+  now points at ADR 0057)
 - Deciders: human + agent session
-- Applies to: whole test architecture (`testing.md`, `e2e/`, `__fixtures__/`, `dev/capture.ts`)
+- Applies to: whole test architecture (`docs/architecture/testing.md`, `e2e/`,
+  `__fixtures__/`, `src/lib/dev/capture.ts`)
 
 ## Context
 
@@ -21,10 +23,12 @@ ships changes. Tests must therefore run against **real YouTube DOM**, but:
 Split verification into a **capture** step (manual, real browser) and an **execution** step
 (automated, local fixtures):
 
-1. **Capture** (dev build only, gated by `__DEV_CAPTURE__`): a Tampermonkey menu command
-   ("Capture All Fixtures") navigates the real Firefox via YouTube SPA navigation and
-   auto-downloads DOM snapshots as `*.fixture.html` into `src/lib/core/__fixtures__/`.
-   Never automated, never in CI.
+1. **Capture** (dev build only, gated by `__DEV_CAPTURE__`): the current mechanism is the
+   loopback ingest from [ADR 0057](0057-fixture-ingest-and-declarative-scene-catalog.md) —
+   `npm run fixtures:capture` starts a token-guarded loopback server, the dev build
+   auto-starts the batch, and the server writes `*.fixture.html` atomically into
+   `src/lib/core/__fixtures__/`; the Tampermonkey menu capture is the manual fallback.
+   Capture is never automated in CI and still needs a human with a logged-in Firefox.
 2. **Execution** (CI-safe): Vitest runs selector/feature transforms against the captured
    fixtures (jsdom); Playwright E2E injects polyfill + built userscript into a local
    fixture server (`http :4174`) — no live YouTube, no cookies.
@@ -45,10 +49,12 @@ Split verification into a **capture** step (manual, real browser) and an **execu
   drift, which is the trigger to recapture).
 - jsdom cannot cross shadow boundaries: selectors inside shadow DOM are marked
   `shadowBoundary: true` in fixture meta and verified manually (~20–30% of selectors).
-- Fixture capture requires a human with a real Firefox — the one manual step in the chain.
+- Fixture capture still requires a human with a real Firefox — the only non-automated
+  input; the ingest itself is one command and writes atomically.
 
 ## References
 
 - Architecture doc: [testing.md](../architecture/testing.md)
 - Capture tooling: `src/lib/dev/capture.ts`, `e2e/` (config: `playwright.config.ts`)
+- Capture mechanism: [ADR 0057](0057-fixture-ingest-and-declarative-scene-catalog.md)
 - CONTEXT.md "Fixture Capture (dev-only)" section (workflow)

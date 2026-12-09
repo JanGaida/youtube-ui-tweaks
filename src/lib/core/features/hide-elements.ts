@@ -81,6 +81,7 @@ function hideElementsCss(slice: unknown): string[] {
 export const hideElementsFeature: Feature = {
     id: "hide-elements",
     settingsPath: "hideElements",
+    areaKey: "zones.metaRow",
     pages: {
         home: { css: hideElementsCss },
         subscriptions: { css: hideElementsCss },
@@ -89,11 +90,5 @@ export const hideElementsFeature: Feature = {
         watch: { css: hideElementsCss },
     },
     liveApplyKeys: ["hideElements.enabled", "hideElements.hideVerifiedBadge"],
-    defaults: {
-        hideElements: {
-            enabled: true,
-            hideVerifiedBadge: false,
-        },
-    },
     validate: validateHideElements,
 };

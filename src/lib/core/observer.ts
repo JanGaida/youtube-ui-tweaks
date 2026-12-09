@@ -10,6 +10,8 @@ import {
 } from "./registry";
 import log, { isDebugEnabled, SCOPES, nextRunId, withLogContext, toErrorInfo } from "./log";
 import { injectCSSString } from "./css";
+import { markLayoutDirty } from "./layout-version";
+import { bumpSettingsRevision } from "./settings-revision";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: Observer — thin dispatcher over the FeatureRegistry + PageContext
@@ -29,6 +31,9 @@ export let currentLocale = "de";
 export function setCurrentSettings(s: Settings): void {
     currentSettings = s;
     updatePageCtxSettings(s);
+    // * Single choke point for every store mutation path (setByPath/load/import/snapshot/
+    //   remote adopt) — invalidates the next-core CSS key without serializing the tree.
+    bumpSettingsRevision();
 }
 
 /** Updates the observer's current-locale reference (display only — PageContext owns the truth). */
@@ -90,16 +95,144 @@ function throttledRunAll(): void {
 }
 
 /**
+ * Requests a full layout refresh: marks the measured passes dirty and schedules a throttled
+ * run-all.
+ *
+ * * Explicit API for features that restructure layout-relevant DOM. They used to dispatch a
+ *   synthetic `window.resize`, which also re-triggered every unrelated resize listener
+ *   (startpage grid, meta-split, toast). This keeps the coupling in one place and respects
+ *   the kill-switch gate inside `runOnce`.
+ */
+export function requestLayoutRefresh(): void {
+    markLayoutDirty();
+    throttledRunAll();
+}
+
+/** Grid cards whose geometry the measured passes depend on. */
+const GRID_CARD_SELECTOR = "ytd-rich-item-renderer";
+
+/** Renderers that own card geometry (their own childList changes re-measure). */
+const GRID_RENDERER_SELECTOR = "ytd-rich-grid-renderer, ytd-rich-shelf-renderer";
+
+/** Subtrees no feature owns on a pass — their mutations never need one. */
+const PLAYER_SUBTREE_SELECTOR = "#movie_player, ytd-player, .html5-video-player";
+
+/**
+ * Reports whether a node belongs to the video-player subtree.
+ *
+ * @param node     - Added/removed node.
+ * @param fallback - Mutation target (used for detached removed nodes).
+ * @returns True when the node lives inside the player.
+ */
+function insidePlayer(node: Node, fallback: Element | null): boolean {
+    if (node instanceof Element && node.closest(PLAYER_SUBTREE_SELECTOR)) return true;
+    return fallback !== null && fallback.closest(PLAYER_SUBTREE_SELECTOR) !== null;
+}
+
+/**
+ * Reports whether a mutation batch touches ONLY the video-player subtree.
+ *
+ * @param records - Mutation records of one callback.
+ * @returns True when the pass can be skipped entirely.
+ */
+function isPlayerOnlyBatch(records: MutationRecord[]): boolean {
+    if (records.length === 0) return false;
+    for (const record of records) {
+        const target = record.target instanceof Element ? record.target : null;
+        if (target !== null && !target.closest(PLAYER_SUBTREE_SELECTOR)) return false;
+        for (const node of record.addedNodes) if (!insidePlayer(node, target)) return false;
+        for (const node of record.removedNodes) if (!insidePlayer(node, target)) return false;
+    }
+    return true;
+}
+
+/**
+ * Reports whether a node is a grid card or contains one.
+ *
+ * @param node - Added/removed node.
+ * @returns True for a relevant subtree.
+ */
+function containsGridCard(node: Node): boolean {
+    if (!(node instanceof Element)) return false;
+    if (node.matches(GRID_CARD_SELECTOR)) return true;
+    return node.firstElementChild !== null && node.querySelector(GRID_CARD_SELECTOR) !== null;
+}
+
+/**
+ * Reports whether a batch can change the geometry the measured passes read.
+ *
+ * * ONLY card insertions/removals and childList changes on the grid/shelf renderer count.
+ *   In-card text/badge updates are live-apply-driven: a settings change resets the measure
+ *   gates (`restore*` in title-inset / meta-split / grid-styling), and YouTube's own text
+ *   churn is covered by the safety interval. Treating every in-card text swap as a geometry
+ *   change forced layout in all three measured passes on every observer tick.
+ *
+ * @param records - Mutation records of one callback.
+ * @returns True when measured passes must re-run.
+ */
+export function touchesMeasuredLayout(records: MutationRecord[]): boolean {
+    for (const record of records) {
+        if (record.target instanceof Element && record.target.matches(GRID_RENDERER_SELECTOR)) return true;
+        for (const node of record.addedNodes) if (containsGridCard(node)) return true;
+        for (const node of record.removedNodes) if (containsGridCard(node)) return true;
+    }
+    return false;
+}
+
+/** SPA navigation swaps the whole grid → force a full re-measure on the next pass. */
+function onNavigate(): void {
+    markLayoutDirty();
+    throttledRunAll();
+}
+
+/** Viewport resize changes widths without a DOM mutation → force a re-measure. */
+function onViewportResize(): void {
+    markLayoutDirty();
+    throttledRunAll();
+}
+
+/**
  * Starts the MutationObserver on `#content` (falling back to `documentElement`) and registers
  * the `yt-navigate-finish` SPA listener. No-op if already running.
  */
 export function startObserver(): void {
     if (observer) return;
     const target = document.querySelector("#content") || document.documentElement;
-    observer = new MutationObserver(() => throttledRunAll());
+    observer = new MutationObserver((records) => {
+        // * Debug measurement basis: batch size + filter cost + layout-dirty decision. Guarded
+        //   so the info-level hot path pays nothing (ADR 0005).
+        const t0 = isDebugEnabled() ? performance.now() : 0;
+        // * Player internals churn every frame and no feature owns them → skip the whole pass.
+        if (isPlayerOnlyBatch(records)) {
+            if (isDebugEnabled()) {
+                log.debug(SCOPES.OBSERVER, "mutation batch", {
+                    records: records.length,
+                    durationMs: Number((performance.now() - t0).toFixed(3)),
+                    layoutDirty: false,
+                    playerOnly: true,
+                });
+            }
+            return;
+        }
+        // * Only grid-geometry-relevant changes re-run the measured passes (forced layout is
+        //   the expensive part of a pass; see layout-version.ts).
+        const layoutDirty = touchesMeasuredLayout(records);
+        if (layoutDirty) markLayoutDirty();
+        throttledRunAll();
+        if (isDebugEnabled()) {
+            log.debug(SCOPES.OBSERVER, "mutation batch", {
+                records: records.length,
+                durationMs: Number((performance.now() - t0).toFixed(3)),
+                layoutDirty,
+                playerOnly: false,
+            });
+        }
+    });
     observer.observe(target, { childList: true, subtree: true, attributes: false });
     // ! yt-navigate-finish bonus (observer is primary)
-    window.addEventListener("yt-navigate-finish", throttledRunAll);
+    window.addEventListener("yt-navigate-finish", onNavigate);
+    window.addEventListener("resize", onViewportResize, { passive: true });
+    markLayoutDirty();
     log.info(SCOPES.OBSERVER, "observer started", { target: target.id ? `#${target.id}` : "documentElement" });
 }
 
@@ -109,7 +242,8 @@ export function stopObserver(): void {
     if (observer) {
         observer.disconnect();
         observer = null;
-        window.removeEventListener("yt-navigate-finish", throttledRunAll);
+        window.removeEventListener("yt-navigate-finish", onNavigate);
+        window.removeEventListener("resize", onViewportResize);
     }
     // * Cancel the pending trailing-edge throttle pass too (see throttledRunAll) — runOnce's
     //   kill-switch gate covers the in-flight requestIdleCallback as a second line of defense.
@@ -162,7 +296,7 @@ export function runAll(): void {
         // * Debug-status queries (marker counts) run ONLY in debug mode — two full-document
         //   querySelectorAll per observer tick are pure overhead at info level.
         if (isDebugEnabled()) {
-            const textCount = document.querySelectorAll('[data-yt-tweaked="1"]').length;
+            const textCount = document.querySelectorAll('[data-yt-tweaks-processed="1"]').length;
             const hiddenCount = document.querySelectorAll("[data-yt-tweaks-hidden]").length;
             log.debug(SCOPES.RUN, "dispatch done", {
                 durationMs: Number((performance.now() - t0).toFixed(1)),
@@ -199,7 +333,8 @@ export function applyAllLive(settings: Settings): void {
 /**
  * Restores every feature's DOM mutation, then re-applies CSS + re-runs all features.
  *
- * ! Conservative whole-state reset (used after settings reset/import): there is no per-key
+ * ! Conservative whole-state reset (used after a wholesale settings replacement such as
+ *   import or snapshot restore): there is no per-key
  *   diff for a wholesale settings replacement, so everything is restored and re-applied from
  *   scratch. Rare operation (explicit user action) — the brief flicker is acceptable.
  *

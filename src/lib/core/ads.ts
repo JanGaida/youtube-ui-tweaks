@@ -1,4 +1,4 @@
-import type { Settings } from "./settings";
+import { adsHides, type Settings } from "./settings";
 import { LOCALE_PATTERNS } from "./locale";
 import log, { SCOPES, warnOnce } from "./log";
 
@@ -29,11 +29,25 @@ export function textMatchesAds(text: string, adsText: string[]): boolean {
 /**
  * Hides an element and marks it with `data-yt-tweaks-hidden` so `restoreAds` can undo it.
  *
+ * ! Marker AND inline style are both part of the hidden contract: a Polymer re-render may
+ * !   reset `style.display` while the marker stays. The caller's skip check therefore tests
+ * !   both, so the next observer pass re-applies `display:none` instead of trusting the marker.
+ *
  * @param el - The element to hide.
  */
 export function hideElement(el: HTMLElement): void {
     el.style.display = "none";
     el.dataset.ytTweaksHidden = "1";
+}
+
+/**
+ * True when this element is still hidden by us (marker present AND display still none).
+ *
+ * @param el - The candidate element.
+ * @returns True when the hide is still effective and the pass may skip it.
+ */
+function isStillHidden(el: HTMLElement): boolean {
+    return el.dataset.ytTweaksHidden === "1" && el.style.display === "none";
 }
 
 /**
@@ -60,13 +74,15 @@ export function hideAds(settings: Settings, locale: string): void {
     }
 
     // * Shorts-Shelf — no robust attribute on the shelf; detected via title text "Shorts" (YT does
-    //   not localize this label). DOM pass (inline display:none on the outer rich-section) —
-    //   Observer-backstopped on Polymer re-renders (re-applies hideElement). Hides the outer
-    //   wrapper so no grid gap remains (preserves the startpage row-count override).
-    //   ! Gated on the shelves group enable flag (group off → no DOM pass for this shelf).
-    if (settings.ads.shelves.enabled && settings.ads.shelves.hideShortsShelf) {
+    //   not localize this label). DOM pass (inline display:none on the outer rich-section).
+    //   Observer-backstopped on Polymer re-renders: a reset of `style.display` while the marker
+    //   survives is detected by the state-coupled skip below, so the pass re-hides the shelf.
+    //   Hides the outer wrapper so no grid gap remains (preserves the startpage row-count
+    //   override).
+    //   ! Effective per group mode: `show` → no pass, `hide` → always, `granular` → per flag.
+    if (adsHides(settings.ads.shelves.mode, settings.ads.shelves.hideShortsShelf)) {
         document.querySelectorAll<HTMLElement>(RICH_SECTION_SELECTOR).forEach((el) => {
-            if (el.dataset.ytTweaksHidden) return;
+            if (isStillHidden(el)) return;
             // * Match only the shelf header title (not the whole textContent — avoids matching
             //   "Shorts" in a video title inside the shelf). Hidden title span #title inside the
             //   rich-shelf header is the canonical Shorts label.
@@ -82,14 +98,14 @@ export function hideAds(settings: Settings, locale: string): void {
     }
 
     // * Member-Only Shelves — text-match fallback ONLY (rich-sections / brand shelves).
-    //   ! Gated on the promo group enable flag (group off → no DOM pass for member-only).
+    //   ! Effective per group mode: `show` → no pass, `hide` → always, `granular` → per flag.
     //   ! Member-only GRID ITEMS + watch-sidebar lockups are NOT handled here — they are pure
     //   * CSS :has() on badge-shape.ytBadgeShapeCommerce (see ads-hide.ts), which replaced the
     //   * dead badge-class scan (badge-style-type-members-only: fixture probe-count 0 since
     //   * 2026-08-23 — the class no longer exists in the live lockup structure).
-    if (settings.ads.promo.enabled && settings.ads.promo.hideMemberOnly) {
+    if (adsHides(settings.ads.membership.mode, settings.ads.membership.hideMemberOnly)) {
         document.querySelectorAll<HTMLElement>(AD_BIGSCREEN_SELECTORS).forEach((el) => {
-            if (el.dataset.ytTweaksHidden) return;
+            if (isStillHidden(el)) return;
             if (textMatchesAds(el.textContent || "", patterns.adsText)) {
                 hideElement(el);
                 log.debug(SCOPES.ADS, "member-only shelf hidden", { kind: "member-only", tag: el.tagName });

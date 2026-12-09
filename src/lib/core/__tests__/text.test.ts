@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { formatViewsNumber } from "../text";
+import { dateUnitSuffix, formatViewsNumber, isUnitGap, resolveUnitGap, unitSeparator } from "../text";
 import { LOCALE_PATTERNS } from "../locale";
+import { DEFAULT_SETTINGS, VIEWS_DECIMALS_OFF, type ViewsSettings } from "../settings";
 
 /**
  * Pure-logic tests for `formatViewsNumber` — no DOM, no jsdom. Validates the round/truncate
@@ -9,8 +10,8 @@ import { LOCALE_PATTERNS } from "../locale";
  * and the locale-aware decimal separator of the formatted output.
  */
 describe("formatViewsNumber", () => {
-    const vcfg = {
-        roundMode: "round" as const,
+    const vcfg: ViewsSettings = {
+        roundMode: "round",
         decimals: 1,
         suffixes: { k: "k", M: "M", B: "B", T: "T" },
     };
@@ -37,6 +38,10 @@ describe("formatViewsNumber", () => {
 
     it("decimals=0 drops fractional part", () => {
         expect(formatViewsNumber("1234", "", { ...vcfg, decimals: 0 })).toBe("1k");
+    });
+
+    it("returns null when shortening is off (decimals = -1)", () => {
+        expect(formatViewsNumber("1234", "", { ...vcfg, decimals: VIEWS_DECIMALS_OFF })).toBeNull();
     });
 
     it("returns raw rounded number below 1000", () => {
@@ -95,5 +100,51 @@ describe("formatViewsNumber", () => {
     it("locale view regexes capture billion units", () => {
         expect("1.2B views".match(LOCALE_PATTERNS.en.views.regex)?.[2]).toBe("B");
         expect("1,2 Mrd. Aufrufe".match(LOCALE_PATTERNS.de.views.regex)?.[2]).toBe("Mrd.");
+    });
+});
+
+describe("dateUnitSuffix", () => {
+    const formats = {
+        ...DEFAULT_SETTINGS.textShorten.dateFormats,
+        days: "T",
+        daysPlural: "Tage",
+    };
+
+    it("uses the singular for exactly 1", () => {
+        expect(dateUnitSuffix(formats, "days", 1)).toBe("T");
+    });
+
+    it("uses the plural for 0 and >1", () => {
+        expect(dateUnitSuffix(formats, "days", 0)).toBe("Tage");
+        expect(dateUnitSuffix(formats, "days", 12)).toBe("Tage");
+    });
+
+    it("falls back to the singular when the plural is empty", () => {
+        expect(dateUnitSuffix({ ...formats, daysPlural: "" }, "days", 5)).toBe("T");
+    });
+});
+
+describe("unit gap helpers", () => {
+    it("separates none from whitespace/custom", () => {
+        expect(unitSeparator("none")).toBe("");
+        expect(unitSeparator("whitespace")).toBe(" ");
+        expect(unitSeparator("custom")).toBe(" ");
+    });
+
+    it("accepts only known gap values", () => {
+        expect(isUnitGap("whitespace")).toBe(true);
+        expect(isUnitGap("custom")).toBe(true);
+        expect(isUnitGap("12px")).toBe(false);
+        expect(isUnitGap("")).toBe(false);
+        expect(isUnitGap(undefined)).toBe(false);
+    });
+
+    it("resolves custom/legacy gaps to a clamped pixel value", () => {
+        expect(resolveUnitGap("custom", 7)).toEqual({ mode: "custom", px: 7 });
+        expect(resolveUnitGap("custom", "junk")).toEqual({ mode: "custom", px: 4 });
+        expect(resolveUnitGap("custom", 99)).toEqual({ mode: "custom", px: 32 });
+        expect(resolveUnitGap("12px", undefined)).toEqual({ mode: "custom", px: 12 });
+        expect(resolveUnitGap("none", 7)).toEqual({ mode: "none", px: 7 });
+        expect(resolveUnitGap("garbage", 7)).toEqual({ mode: "whitespace", px: 7 });
     });
 });

@@ -2,6 +2,7 @@ import type { Feature } from "../feature.types";
 import type { PageCtx } from "../page";
 import { runTextShorten, restoreText } from "../text";
 import { metaIconsCss } from "./meta-icons";
+import { unitGapCss } from "./unit-gap";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: text-shorten feature — view-count + date shortening (DOM pass) + meta icons (CSS)
@@ -22,13 +23,19 @@ function textRun(ctx: PageCtx): void {
 }
 
 /**
- * Aggregates the meta-icons CSS (meta-icons.ts) for the textShorten slice.
+ * Aggregates the meta-icons and pixel-gap CSS for the textShorten slice.
+ *
+ * ! The views/date zone gate (`zones.stats`) is NOT a registry `areaKey`: this feature
+ *   also owns the streamed treatment, which belongs to the BADGES zone. Skipping the whole
+ *   feature would disable both (design-contracts.md).
  *
  * @param slice - The textShorten settings slice.
+ * @param ctx   - The page context (zone gates read from `ctx.settings`).
  * @returns CSS rule strings.
  */
-function textCss(slice: unknown): string[] {
-    return metaIconsCss(slice);
+function textCss(slice: unknown, ctx?: PageCtx): string[] {
+    const statsOn = ctx?.settings?.zones?.stats ?? true;
+    return [...metaIconsCss(slice, statsOn), ...unitGapCss(slice, statsOn)];
 }
 
 /**
@@ -39,7 +46,7 @@ function textCss(slice: unknown): string[] {
  *   __fixtures__/watch-recommendations.fixture.html (captured 2026-08-10, locale=de) covers
  *   the watch-page recommendation sidebar (same selector, same structure).
  * ~ DECISION-LOG: pure textContent replace (no DOM structure change). Idempotent via
- *   data-yt-tweaked marker; original preserved in data-yt-tweaked-original for restore.
+ *   data-yt-tweaks-processed marker; original preserved in data-yt-tweaks-original for restore.
  *   watch was initially excluded ("no grid metadata rows there") but the recommendation
  *   sidebar reuses the grid-item lockup structure → now included.
  */
@@ -51,12 +58,19 @@ export const textShortenFeature: Feature = {
         subscriptions: { css: textCss, run: textRun, restore: restoreText },
         channel: { css: textCss, run: textRun, restore: restoreText },
         search: { css: textCss, run: textRun, restore: restoreText },
+        // * The history page renders the same metadata text classes; keep the shortening there
+        //   after it became its own PageType (was implicitly dispatched as "home" before).
+        history: { css: textCss, run: textRun, restore: restoreText },
         watch: { css: textCss, run: textRun, restore: restoreText },
     },
     liveApplyKeys: [
-        "textShorten.shortenViews",
+        // * Zone gates: the views/date zone and the badges zone both rewrite these texts.
+        "zones.stats",
+        "zones.badges",
         "textShorten.shortenDate",
         "textShorten.viewsWordMode",
+        "textShorten.viewsGap",
+        "textShorten.viewsGapPx",
         "textShorten.icons.viewsIcon",
         "textShorten.icons.dateIcon",
         "textShorten.icons.sizeEm",
@@ -66,11 +80,9 @@ export const textShortenFeature: Feature = {
         "textShorten.views.suffixes.M",
         "textShorten.views.suffixes.B",
         "textShorten.views.suffixes.T",
-        "textShorten.dateFormats.years",
-        "textShorten.dateFormats.months",
-        "textShorten.dateFormats.weeks",
-        "textShorten.dateFormats.days",
-        "textShorten.dateFormats.hours",
-        "textShorten.dateFormats.minutes",
+        "textShorten.dateGap",
+        "textShorten.dateGapPx",
+        // * Prefix match covers the singular and `*Plural` keys of every date unit.
+        "textShorten.dateFormats",
     ],
 };

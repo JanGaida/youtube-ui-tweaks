@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { loadSettings, DEFAULT_SETTINGS } from "../settings";
+import { loadSettings, DEFAULT_SETTINGS, migrateLegacySettings } from "../settings";
 
 /**
  * Tests for the searchButton-Enum → hideSearchButton-Boolean migration.
@@ -66,6 +66,59 @@ describe("searchButton enum → hideSearchButton boolean migration", () => {
     });
 });
 
+describe("hideLogo boolean → logoMode enum migration", () => {
+    beforeEach(() => unmockGm());
+    afterEach(() => unmockGm());
+
+    const mastheadOf = (saved: Record<string, unknown>): Record<string, unknown> =>
+        (saved.styling as Record<string, unknown>).masthead as Record<string, unknown>;
+
+    it("maps hideLogo=true to logoMode=hide", () => {
+        const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+        const masthead = mastheadOf(saved);
+        delete masthead.logoMode;
+        masthead.hideLogo = true;
+        mockGmGetValue(saved);
+
+        const result = loadSettings();
+        expect(result.styling.masthead.logoMode).toBe("hide");
+    });
+
+    it("maps hideLogo=false to logoMode=default", () => {
+        const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+        const masthead = mastheadOf(saved);
+        delete masthead.logoMode;
+        masthead.hideLogo = false;
+        mockGmGetValue(saved);
+
+        const result = loadSettings();
+        expect(result.styling.masthead.logoMode).toBe("default");
+    });
+
+    it("keeps an already-saved logoMode and drops the legacy key", () => {
+        const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+        const masthead = mastheadOf(saved);
+        masthead.logoMode = "logo-only";
+        masthead.hideLogo = true;
+        mockGmGetValue(saved);
+
+        const result = loadSettings();
+        expect(result.styling.masthead.logoMode).toBe("logo-only");
+    });
+
+    it("deletes hideLogo in migrateLegacySettings", () => {
+        const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+        const masthead = mastheadOf(saved);
+        delete masthead.logoMode;
+        masthead.hideLogo = true;
+
+        const applied = migrateLegacySettings(saved);
+        expect(applied).toContain("masthead.hideLogo→logoMode");
+        expect(masthead.hideLogo).toBeUndefined();
+        expect(masthead.logoMode).toBe("hide");
+    });
+});
+
 /**
  * Tests for the styling.menuButton.margin removal migration.
  *
@@ -89,10 +142,42 @@ describe("styling.menuButton.margin removal migration", () => {
 
     it("does not touch other menuButton fields when margin is absent", () => {
         const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+        const menuButton = (saved.styling as Record<string, unknown>).menuButton as Record<string, unknown>;
+        menuButton.size = "large";
         mockGmGetValue(saved);
 
         const result = loadSettings();
         expect(result.styling.menuButton.enabled).toBe(true);
         expect(result.styling.menuButton.size).toBe("large");
+        expect(result.styling.menuButton.visibility).toBe("visible");
+    });
+
+    it("maps the legacy hide boolean to visibility", () => {
+        for (const [hide, visibility] of [
+            [true, "hidden"],
+            [false, "visible"],
+        ] as const) {
+            const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+            const menuButton = (saved.styling as Record<string, unknown>).menuButton as Record<string, unknown>;
+            delete menuButton.visibility;
+            menuButton.hide = hide;
+            mockGmGetValue(saved);
+
+            const result = loadSettings();
+            expect(result.styling.menuButton.visibility).toBe(visibility);
+            expect((result.styling.menuButton as unknown as Record<string, unknown>).hide).toBeUndefined();
+        }
+    });
+
+    it("keeps an explicit visibility over the legacy hide boolean", () => {
+        const saved = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+        const menuButton = (saved.styling as Record<string, unknown>).menuButton as Record<string, unknown>;
+        menuButton.visibility = "hover";
+        menuButton.hide = true;
+        mockGmGetValue(saved);
+
+        const result = loadSettings();
+        expect(result.styling.menuButton.visibility).toBe("hover");
+        expect((result.styling.menuButton as unknown as Record<string, unknown>).hide).toBeUndefined();
     });
 });

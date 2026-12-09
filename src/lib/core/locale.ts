@@ -14,6 +14,8 @@ export interface LocalePattern {
     viewsWord: string;
     /** Date patterns; `key` maps to settings.textShorten.dateFormats, `regex` captures the count. */
     date: { key: string; regex: RegExp }[];
+    /** Locale's word for past-livestream entries (de "gestreamt", en "Streamed"). */
+    streamed: { regex: RegExp };
     /** Ad/promo detection strings (lowercased comparison) for the current locale. */
     adsText: string[];
 }
@@ -41,6 +43,7 @@ export const LOCALE_PATTERNS: Record<string, LocalePattern> = {
             { key: "days", regex: /^gestern$/i },
             { key: "days", regex: /^heute$/i },
         ],
+        streamed: { regex: /gestreamt/iu },
         adsText: [
             "YouTube Premium",
             "1 Monat für 0 €",
@@ -70,6 +73,7 @@ export const LOCALE_PATTERNS: Record<string, LocalePattern> = {
             { key: "days", regex: /^yesterday$/i },
             { key: "days", regex: /^today$/i },
         ],
+        streamed: { regex: /streamed/iu },
         adsText: ["YouTube Premium", "1 month for 0", "Members only", "members only"],
     },
     // TODO[locale]: fr, es, da, nl — verify the YouTube UI strings in each language, then extend the map.
@@ -97,7 +101,8 @@ export function detectLocale(): string {
         warnOnce(SCOPES.PAGE, "no-lang", "document.documentElement.lang is missing — falling back to de");
         return "de";
     }
-    const base = lang.split("-")[0];
+    // * Lowercase the base tag: `lang="EN"` is legal HTML and must not fall back to German.
+    const base = lang.split("-")[0].toLowerCase();
     const detected = LOCALE_PATTERNS[base] ? base : "de";
     if (detected !== base) {
         warnOnce(
@@ -108,4 +113,17 @@ export function detectLocale(): string {
         );
     }
     return detected;
+}
+
+/**
+ * Detects the GUI locale from the YouTube document language.
+ *
+ * Unlike `detectLocale` (content matching, which falls back to `de`), the settings panel falls
+ * back to `en` for unknown or missing languages. Only a `de` base language selects German.
+ *
+ * @returns The GUI locale for the current document language.
+ */
+export function detectGuiLocale(): "de" | "en" {
+    const base = document.documentElement.lang.split("-")[0].toLowerCase();
+    return base === "de" ? "de" : "en";
 }

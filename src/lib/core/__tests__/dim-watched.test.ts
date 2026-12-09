@@ -3,10 +3,11 @@ import {
     dimWatchedFeature,
     THUMB_OPACITY,
     TEXT_OPACITY,
-    quantizeProgress,
     bucketFactor,
+    normalizeProgressSteps,
+    quantizeProgress,
 } from "../features/dim-watched";
-import { DEFAULT_SETTINGS, type DimWatchedSettings } from "../settings";
+import { DEFAULT_SETTINGS, DIM_WATCHED_PROGRESS_STEP_VALUES, type DimWatchedSettings } from "../settings";
 
 /**
  * Pure-logic tests for the dim-watched feature helpers + validator.
@@ -54,8 +55,8 @@ describe("dim-watched validate", () => {
         expect(errors).toEqual([]);
     });
 
-    it("accepts all 4 brightness values", () => {
-        for (const brightness of ["subtle", "light", "medium", "strong"]) {
+    it("accepts all 5 brightness values (including off)", () => {
+        for (const brightness of ["off", "subtle", "light", "medium", "strong"]) {
             const s = structuredClone(valid) as DimWatchedSettings;
             s.brightness = brightness as DimWatchedSettings["brightness"];
             const errors = dimWatchedFeature.validate!(s);
@@ -70,65 +71,91 @@ describe("dim-watched validate", () => {
         expect(errors.map((e) => e.path)).toContain("dimWatched.brightness");
     });
 
-    it("rejects non-boolean hoverReveal", () => {
-        const s = structuredClone(valid) as DimWatchedSettings;
-        (s as unknown as Record<string, unknown>).hoverReveal = "yes";
-        const errors = dimWatchedFeature.validate!(s);
-        expect(errors.map((e) => e.path)).toContain("dimWatched.hoverReveal");
-    });
-
-    it("accepts all 4 progressSteps values", () => {
-        for (const steps of ["off", "quarter", "third", "half"]) {
+    it("accepts all 10 progressSteps values", () => {
+        for (const steps of DIM_WATCHED_PROGRESS_STEP_VALUES) {
             const s = structuredClone(valid) as DimWatchedSettings;
-            s.progressSteps = steps as DimWatchedSettings["progressSteps"];
+            s.progressSteps = steps;
             const errors = dimWatchedFeature.validate!(s);
             expect(errors).toEqual([]);
         }
     });
 
     it("rejects unknown progressSteps", () => {
-        const s = structuredClone(valid) as DimWatchedSettings;
-        (s as unknown as Record<string, unknown>).progressSteps = "fifth";
-        const errors = dimWatchedFeature.validate!(s);
-        expect(errors.map((e) => e.path)).toContain("dimWatched.progressSteps");
+        for (const bad of [0, 11, 2.5, "third", null]) {
+            const s = structuredClone(valid) as DimWatchedSettings;
+            (s as unknown as Record<string, unknown>).progressSteps = bad;
+            const errors = dimWatchedFeature.validate!(s);
+            expect(
+                errors.map((e) => e.path),
+                String(bad),
+            ).toContain("dimWatched.progressSteps");
+        }
+    });
+});
+
+describe("normalizeProgressSteps (junk guard)", () => {
+    it("keeps every valid step count", () => {
+        for (const steps of DIM_WATCHED_PROGRESS_STEP_VALUES) {
+            expect(normalizeProgressSteps(steps)).toBe(steps);
+        }
+    });
+
+    it("falls back to the shipped default for junk values", () => {
+        for (const junk of [0, 11, 2.5, "3", null, undefined, NaN]) {
+            expect(normalizeProgressSteps(junk), String(junk)).toBe(3);
+        }
     });
 });
 
 describe("quantizeProgress (downward quantization, D1)", () => {
-    it("off always returns 100 (legacy full veil)", () => {
-        expect(quantizeProgress(0, "off")).toBe(100);
-        expect(quantizeProgress(24, "off")).toBe(100);
-        expect(quantizeProgress(100, "off")).toBe(100);
+    it("1 step always returns 100 (no graduation, legacy full veil)", () => {
+        expect(quantizeProgress(0, 1)).toBe(100);
+        expect(quantizeProgress(24, 1)).toBe(100);
+        expect(quantizeProgress(100, 1)).toBe(100);
     });
 
-    it("quarter floors into 25/50/75/100 buckets", () => {
-        expect(quantizeProgress(24, "quarter")).toBe(0);
-        expect(quantizeProgress(25, "quarter")).toBe(25);
-        expect(quantizeProgress(49, "quarter")).toBe(25);
-        expect(quantizeProgress(50, "quarter")).toBe(50);
-        expect(quantizeProgress(74, "quarter")).toBe(50);
-        expect(quantizeProgress(81, "quarter")).toBe(75);
-        expect(quantizeProgress(100, "quarter")).toBe(100);
+    it("4 steps floor into 25/50/75/100 buckets", () => {
+        expect(quantizeProgress(24, 4)).toBe(0);
+        expect(quantizeProgress(25, 4)).toBe(25);
+        expect(quantizeProgress(49, 4)).toBe(25);
+        expect(quantizeProgress(50, 4)).toBe(50);
+        expect(quantizeProgress(74, 4)).toBe(50);
+        expect(quantizeProgress(81, 4)).toBe(75);
+        expect(quantizeProgress(100, 4)).toBe(100);
     });
 
-    it("third floors into 33/66/100 buckets", () => {
-        expect(quantizeProgress(32, "third")).toBe(0);
-        expect(quantizeProgress(33, "third")).toBe(0);
+    it("3 steps floor into 33/66/100 buckets", () => {
+        expect(quantizeProgress(32, 3)).toBe(0);
+        expect(quantizeProgress(33, 3)).toBe(0);
         // * 1/3 step = 33.33…% — 34% crosses into bucket 33.
-        expect(quantizeProgress(34, "third")).toBe(33);
-        expect(quantizeProgress(40, "third")).toBe(33);
+        expect(quantizeProgress(34, 3)).toBe(33);
+        expect(quantizeProgress(40, 3)).toBe(33);
         // * 66% is BELOW 2/3 (66.67%) → still bucket 33. 67% crosses into bucket 66.
-        expect(quantizeProgress(66, "third")).toBe(33);
-        expect(quantizeProgress(67, "third")).toBe(66);
-        expect(quantizeProgress(99.9, "third")).toBe(66);
-        expect(quantizeProgress(100, "third")).toBe(100);
+        expect(quantizeProgress(66, 3)).toBe(33);
+        expect(quantizeProgress(67, 3)).toBe(66);
+        expect(quantizeProgress(99.9, 3)).toBe(66);
+        expect(quantizeProgress(100, 3)).toBe(100);
     });
 
-    it("half floors into 50/100 buckets", () => {
-        expect(quantizeProgress(49, "half")).toBe(0);
-        expect(quantizeProgress(50, "half")).toBe(50);
-        expect(quantizeProgress(99, "half")).toBe(50);
-        expect(quantizeProgress(100, "half")).toBe(100);
+    it("2 steps floor into 50/100 buckets", () => {
+        expect(quantizeProgress(49, 2)).toBe(0);
+        expect(quantizeProgress(50, 2)).toBe(50);
+        expect(quantizeProgress(99, 2)).toBe(50);
+        expect(quantizeProgress(100, 2)).toBe(100);
+    });
+
+    it("10 steps floor into 10er buckets", () => {
+        expect(quantizeProgress(9.9, 10)).toBe(0);
+        expect(quantizeProgress(10, 10)).toBe(10);
+        expect(quantizeProgress(19.9, 10)).toBe(10);
+        expect(quantizeProgress(99.9, 10)).toBe(90);
+        expect(quantizeProgress(100, 10)).toBe(100);
+    });
+
+    it("junk step counts behave like the default (3 steps, no NaN buckets)", () => {
+        for (const junk of [0, 11, 2.5, NaN]) {
+            expect(quantizeProgress(50, junk), String(junk)).toBe(33);
+        }
     });
 });
 
@@ -168,13 +195,12 @@ describe("bucketFactor (intensity curve, bug #5)", () => {
 });
 
 describe("dim-watched CSS output", () => {
-    it("emits 2 marker-scoped rules when enabled (thumbnail grayscale+opacity, metadata opacity)", () => {
+    it("emits 6 marker-scoped rules per bucket when dimming is on (2 base, 2 transition, 2 reveal)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.hoverReveal = false;
-        s.progressSteps = "off";
+        s.brightness = "medium";
+        s.progressSteps = 1;
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
-        expect(css).toHaveLength(2);
+        expect(css).toHaveLength(6);
         // * Thumbnail host: grayscale + opacity, scoped to the full-veil marker (dimmed-100).
         expect(
             css.some(
@@ -196,26 +222,25 @@ describe("dim-watched CSS output", () => {
         ).toBe(true);
     });
 
-    it("off + medium emits the exact preset endpoint opacities (0.4 / 0.3)", () => {
+    it("1 step + medium emits the exact preset endpoint opacities (0.4 / 0.3)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "off";
+        s.brightness = "medium";
+        s.progressSteps = 1;
         s.brightness = "medium";
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
         expect(css.some((r) => r.includes("opacity: 0.4"))).toBe(true);
         expect(css.some((r) => r.includes("opacity: 0.3"))).toBe(true);
     });
 
-    it("quarter emits 4 bucket rule pairs (25/50/75/100) with intensity-curved opacities", () => {
+    it("4 steps emit 4 bucket rule sets (25/50/75/100) with intensity-curved opacities", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.hoverReveal = false;
-        s.progressSteps = "quarter";
+        s.brightness = "medium";
+        s.progressSteps = 4;
         s.brightness = "medium";
         s.stepIntensity = "medium";
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
-        // * 4 buckets × 2 rules (thumb + text), no hover.
-        expect(css).toHaveLength(8);
+        // * 4 buckets × 6 rules (2 base + 2 transition + 2 reveal).
+        expect(css).toHaveLength(24);
         expect(css.some((r) => r.includes('[data-yt-tweaks-dim="dimmed-25"]'))).toBe(true);
         expect(css.some((r) => r.includes('[data-yt-tweaks-dim="dimmed-50"]'))).toBe(true);
         expect(css.some((r) => r.includes('[data-yt-tweaks-dim="dimmed-75"]'))).toBe(true);
@@ -235,8 +260,8 @@ describe("dim-watched CSS output", () => {
 
     it("strong intensity darkens low buckets earlier (25% bucket: factor 0.25^0.34 ≈ 0.62)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "quarter";
+        s.brightness = "medium";
+        s.progressSteps = 4;
         s.brightness = "medium";
         s.stepIntensity = "strong";
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
@@ -247,8 +272,8 @@ describe("dim-watched CSS output", () => {
 
     it("emitted CSS values are rounded to 3 decimals (no float noise in rules)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "quarter";
+        s.brightness = "medium";
+        s.progressSteps = 4;
         s.stepIntensity = "strong";
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
         for (const rule of css) {
@@ -256,59 +281,69 @@ describe("dim-watched CSS output", () => {
         }
     });
 
-    it("half emits 2 bucket rule pairs (50/100)", () => {
+    it("2 steps emit 2 bucket rule sets (50/100)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.hoverReveal = false;
-        s.progressSteps = "half";
+        s.brightness = "medium";
+        s.progressSteps = 2;
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
-        expect(css).toHaveLength(4);
-        expect(css.filter((r) => r.includes('[data-yt-tweaks-dim="dimmed-50"]'))).toHaveLength(2);
-        expect(css.filter((r) => r.includes('[data-yt-tweaks-dim="dimmed-100"]'))).toHaveLength(2);
+        expect(css).toHaveLength(12);
+        expect(css.filter((r) => r.includes('[data-yt-tweaks-dim="dimmed-50"]'))).toHaveLength(6);
+        expect(css.filter((r) => r.includes('[data-yt-tweaks-dim="dimmed-100"]'))).toHaveLength(6);
     });
 
-    it("third emits 3 bucket rule pairs (33/66/100)", () => {
+    it("3 steps emit 3 bucket rule sets (33/66/100)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.hoverReveal = false;
-        s.progressSteps = "third";
+        s.brightness = "medium";
+        s.progressSteps = 3;
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
-        expect(css).toHaveLength(6);
+        expect(css).toHaveLength(18);
         expect(css.some((r) => r.includes('[data-yt-tweaks-dim="dimmed-33"]'))).toBe(true);
         expect(css.some((r) => r.includes('[data-yt-tweaks-dim="dimmed-66"]'))).toBe(true);
     });
 
+    it("10 steps emit 10 bucket rule sets (10/20/…/100)", () => {
+        const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
+        s.brightness = "medium";
+        s.progressSteps = 10;
+        const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
+        expect(css).toHaveLength(60);
+        for (const bucket of [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]) {
+            expect(
+                css.some((r) => r.includes(`[data-yt-tweaks-dim="dimmed-${bucket}"]`)),
+                `bucket ${bucket}`,
+            ).toBe(true);
+        }
+    });
+
+    it("junk progressSteps in the slice emit the default 3 bucket rule sets", () => {
+        const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
+        s.brightness = "medium";
+        (s as unknown as Record<string, unknown>).progressSteps = "third";
+        const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
+        expect(css).toHaveLength(18);
+        expect(css.every((r) => !r.includes("NaN"))).toBe(true);
+    });
+
     it("rules are scoped to dimmed markers (not global)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "quarter";
+        s.brightness = "medium";
+        s.progressSteps = 4;
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
         // * Every rule must include a dimmed marker scope — no unscoped selectors.
         expect(css.every((r) => r.includes('[data-yt-tweaks-dim="dimmed-'))).toBe(true);
     });
 
-    it("emits no CSS when disabled", () => {
+    it("emits no CSS when brightness is off", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = false;
+        s.brightness = "off";
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
         expect(css).toEqual([]);
     });
 
-    it("emits 2 rules per bucket (no hover) when hoverReveal is false", () => {
+    it("always emits 6 rules per bucket (2 base + 2 transition + 2 reveal)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "off";
-        s.hoverReveal = false;
-        const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
-        expect(css).toHaveLength(2);
-        expect(css.every((r) => !r.includes(":hover"))).toBe(true);
-    });
-
-    it("emits 6 rules per bucket (2 base + 2 transition + 2 reveal) when hoverReveal is true", () => {
-        const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "off";
-        s.hoverReveal = true;
+        s.brightness = "medium";
+        s.progressSteps = 1;
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
         expect(css).toHaveLength(6);
         // * The 2 transition-delay base rules bridge the mini-player re-render flash (delayed fade-back).
@@ -344,9 +379,8 @@ describe("dim-watched CSS output", () => {
 
     it("reveal rules are scoped to dimmed markers (not global)", () => {
         const s = structuredClone(DEFAULT_SETTINGS.dimWatched) as DimWatchedSettings;
-        s.enabled = true;
-        s.progressSteps = "quarter";
-        s.hoverReveal = true;
+        s.brightness = "medium";
+        s.progressSteps = 4;
         const css = dimWatchedFeature.pages.home!.css!(s, undefined as never);
         const revealRules = css.filter((r) => r.includes(":hover"));
         expect(revealRules.length).toBeGreaterThan(0);

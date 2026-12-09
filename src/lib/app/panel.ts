@@ -18,14 +18,14 @@ let openedAt = 0;
 // ─────────────────────────────────────────────────────────────────────────────
 // * Layer 1 (CSS): `overscroll-behavior: contain` on the scroll containers stops native
 //   chain-scrolling at their edges (panel.css).
-// * Layer 2 (here): wheel/touch targets OUTSIDE any scroll container (panel header, sidebar
-//   iconbar, backdrop, panel padding) would chain straight into the page — prevented here.
+// * Layer 2 (here): wheel/touch targets OUTSIDE any scroll container (panel header,
+//   catbar, backdrop, panel padding) would chain straight into the page — prevented here.
 //   Inner containers keep their normal scrolling: preventDefault fires only when the
 //   nearest container cannot consume the gesture (not scrollable / already at the edge).
 //   Listener attaches to the app host (not document) — no passive:true needed for
 //   preventDefault, and YouTube sees nothing while the panel is closed.
 
-const SCROLL_CONTAINER_SELECTOR = ".yt-tweaks-content, .yt-tweaks-cat-list, .yt-tweaks-dropdown-popout";
+const SCROLL_CONTAINER_SELECTOR = ".yt-tweaks-content, .yt-tweaks-palette-results";
 
 let wheelTrap: ((e: WheelEvent) => void) | null = null;
 let touchTrap: ((e: TouchEvent) => void) | null = null;

@@ -57,7 +57,18 @@ describe("watch-chips feature", () => {
             const rules = css(s);
             expect(rules.length).toBe(1);
             expect(rules[0]).toContain("yt-related-chip-cloud-renderer");
-            expect(rules[0]).toContain("background-color:#b30024 !important");
+            expect(rules[0]).toContain("background-color:#cc0000 !important");
+            expect(rules[0]).toContain("color:#fff !important");
+        });
+
+        it("emits a dark-red background + white text for inactive red chips", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.inactiveColor = "red";
+            const rules = css(s);
+            expect(rules.length).toBe(1);
+            expect(rules[0]).toContain("yt-related-chip-cloud-renderer");
+            expect(rules[0]).toContain("background-color:#7a1010 !important");
             expect(rules[0]).toContain("color:#fff !important");
         });
 
@@ -69,7 +80,36 @@ describe("watch-chips feature", () => {
             expect(rules.length).toBe(1);
             expect(rules[0]).toContain("yt-related-chip-cloud-renderer");
             expect(rules[0]).toContain("background-color:#001f4e !important");
-            expect(rules[0]).not.toContain("color:#fff");
+            expect(rules[0]).toContain("color:#fff !important");
+        });
+
+        it("uses dark text for the white inactive preset", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.inactiveColor = "white";
+            const rules = css(s);
+            expect(rules[0]).toContain("background-color:#e5e5e5 !important");
+            expect(rules[0]).toContain("color:#0f0f0f !important");
+        });
+
+        it("emits the explicit chip size override", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.chipSize = "large";
+            const rules = css(s);
+            expect(rules[0]).toContain("height:40px !important");
+            expect(rules[0]).toContain("font-size:16px !important");
+        });
+
+        it("emits the custom chip height without touching the font size", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.chipSize = "custom";
+            s.chipSizeCustom = 30;
+            const rules = css(s);
+            expect(rules[0]).toContain("height:30px !important");
+            expect(rules[0]).toContain("min-height:30px !important");
+            expect(rules[0]).not.toContain("font-size");
         });
 
         it("uses custom hex when mode is custom", () => {
@@ -133,6 +173,30 @@ describe("watch-chips feature", () => {
             }
         });
 
+        it("keeps the flex default (no justify rule) for left", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.layout = "stack";
+            s.align = "left";
+            expect(css(s).join("\n")).not.toContain("justify-content");
+        });
+
+        it("centers wrapped chips", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.layout = "stack";
+            s.align = "center";
+            expect(css(s).join("\n")).toContain("justify-content:center !important");
+        });
+
+        it("right-aligns wrapped chips", () => {
+            const s = neutral(cloneWatchChips());
+            s.enabled = true;
+            s.layout = "stack";
+            s.align = "right";
+            expect(css(s).join("\n")).toContain("justify-content:flex-end !important");
+        });
+
         it("emits color + stack rules together", () => {
             const s = neutral(cloneWatchChips());
             s.enabled = true;
@@ -141,7 +205,7 @@ describe("watch-chips feature", () => {
             const rules = css(s);
             // * 1 color rule + 6 stack rules.
             expect(rules.length).toBe(7);
-            expect(rules[0]).toContain("background-color:#b30024");
+            expect(rules[0]).toContain("background-color:#cc0000");
             expect(rules[1]).toContain("height:auto");
         });
     });
@@ -226,6 +290,11 @@ describe("watch-chips feature", () => {
                 "watchChips.inactiveColor",
                 "watchChips.inactiveColorHex",
                 "watchChips.layout",
+                "watchChips.chipSize",
+                "watchChips.chipSizeCustom",
+                "watchChips.align",
+                "chipSettings.mode",
+                "chipSettings.uniform",
             ]);
         });
     });

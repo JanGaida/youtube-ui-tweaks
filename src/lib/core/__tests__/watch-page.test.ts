@@ -89,6 +89,91 @@ describe("watch-page feature", () => {
             const rules = watchPageFeature.pages.watch!.css!(slice, ctx);
             expect(rules).toEqual([]);
         });
+
+        it("scopes descriptionLines to the collapsed description", () => {
+            settings.watchPage.descriptionLines = "2";
+            const slice = settings.watchPage as unknown;
+            const rules = watchPageFeature.pages.watch!.css!(slice, ctx);
+            const lineRule = rules.find((rule) => rule.includes("#snippet"));
+            expect(lineRule).toContain("ytd-watch-metadata[description-collapsed]");
+            expect(lineRule).not.toContain("ytd-watch-metadata #description");
+        });
+    });
+
+    describe("CSS: action-bar alignment", () => {
+        it("emits no #top-row rules for the native right alignment", () => {
+            settings.watchPage.actionsAlign = "right";
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            expect(rules.some((rule) => rule.includes("#top-row"))).toBe(false);
+        });
+
+        it("packages owner and actions at the start for the left alignment", () => {
+            settings.watchPage.actionsAlign = "left";
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+
+            const row = rules.find((rule) => rule.includes("ytd-watch-metadata #top-row {"));
+            expect(row).toContain("justify-content: flex-start !important");
+            expect(row).toContain("column-gap: 16px !important");
+
+            const owner = rules.find((rule) => rule.includes("#top-row #owner"));
+            expect(owner).toContain("flex: 0 1 auto !important");
+            expect(owner).toContain("margin-right: 0 !important");
+
+            const actions = rules.find((rule) => rule.includes("#top-row #actions"));
+            expect(actions).toContain("flex: 0 0 auto !important");
+            expect(actions).toContain("margin-left: 0 !important");
+        });
+
+        it("uses the configured gap between owner and actions", () => {
+            settings.watchPage.actionsAlign = "left";
+            for (const [gap, expected] of [
+                [0, "0px"],
+                [8, "8px"],
+                [48, "48px"],
+            ] as const) {
+                settings.watchPage.actionsGap = gap;
+                const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+                const row = rules.find((rule) => rule.includes("ytd-watch-metadata #top-row {"));
+                expect(row, `gap ${gap}`).toContain(`column-gap: ${expected} !important`);
+            }
+        });
+
+        it("clamps the gap into 0–48px", () => {
+            settings.watchPage.actionsAlign = "left";
+            for (const [gap, expected] of [
+                [99, "48px"],
+                [-5, "0px"],
+            ] as const) {
+                settings.watchPage.actionsGap = gap;
+                const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+                const row = rules.find((rule) => rule.includes("ytd-watch-metadata #top-row {"));
+                expect(row, `gap ${gap}`).toContain(`column-gap: ${expected} !important`);
+            }
+        });
+
+        it("falls back to the default gap for non-finite values", () => {
+            settings.watchPage.actionsAlign = "left";
+            for (const gap of [Number.NaN, "8" as unknown as number]) {
+                settings.watchPage.actionsGap = gap;
+                const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+                const row = rules.find((rule) => rule.includes("ytd-watch-metadata #top-row {"));
+                expect(row).toContain("column-gap: 16px !important");
+            }
+        });
+
+        it("ignores the gap in right mode", () => {
+            settings.watchPage.actionsAlign = "right";
+            settings.watchPage.actionsGap = 0;
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            expect(rules.some((rule) => rule.includes("#top-row"))).toBe(false);
+        });
+
+        it("emits no alignment rules when the feature is disabled", () => {
+            settings.watchPage.actionsAlign = "left";
+            settings.watchPage.enabled = false;
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            expect(rules.some((rule) => rule.includes("#top-row"))).toBe(false);
+        });
     });
 
     describe("JS: description click-fold (document delegation)", () => {
@@ -152,7 +237,6 @@ describe("watch-page feature", () => {
             const collapse = document.querySelector("tp-yt-paper-button#collapse") as HTMLElement;
             const tapSpy = vi.spyOn(collapse, "dispatchEvent");
             watchPageFeature.pages.watch!.run!(ctx);
-            // * Click an anchor inside the description.
             const link = document.createElement("a");
             link.href = "https://example.com";
             link.textContent = "link";
@@ -169,7 +253,6 @@ describe("watch-page feature", () => {
             const collapse = document.querySelector("tp-yt-paper-button#collapse") as HTMLElement;
             const tapSpy = vi.spyOn(collapse, "dispatchEvent");
             watchPageFeature.pages.watch!.run!(ctx);
-            // * Click somewhere outside #description.
             const outside = document.createElement("div");
             outside.id = "not-the-description";
             document.body.appendChild(outside);
@@ -291,6 +374,178 @@ describe("watch-page feature", () => {
         });
     });
 
+    describe("JS: chat replay teaser → native action-bar toggle", () => {
+        interface ChatFrameProbe extends HTMLElement {
+            collapsed?: boolean;
+            data?: {
+                liveChatRenderer?: { isReplay?: boolean };
+                conversationBarRenderer?: { availabilityMessage?: unknown };
+            };
+            onShowHideChat?: () => void;
+        }
+
+        const CHAT_TEASER = `
+            <div id="teaser-carousel">
+                <yt-video-metadata-carousel-view-model>
+                    <yt-carousel-item-view-model>
+                        <yt-text-carousel-item-view-model>
+                            <span class="yt-icon-shape"><svg>
+                                <path d="M16 2H4a3 3 0 00-3 3v8a3 3 0 003 3h1v2.14a.8.8 0 001.188.7L11.3 16H16a3 3 0 003-3V5a3 3 0 00-3-3Z"></path>
+                            </svg></span>
+                        </yt-text-carousel-item-view-model>
+                    </yt-carousel-item-view-model>
+                </yt-video-metadata-carousel-view-model>
+            </div>`;
+
+        /**
+         * Builds a watch metadata action bar + chat frame + optional chat teaser.
+         *
+         * @param options - Replay flag, teaser presence, initial collapse, native method presence.
+         * @returns The fake chat frame.
+         */
+        function buildChatReplay(
+            options: {
+                isReplay?: boolean;
+                teaser?: boolean;
+                collapsed?: boolean;
+                nativeMethod?: boolean;
+                frame?: boolean;
+            } = {},
+        ): ChatFrameProbe {
+            document.body.innerHTML = `
+                <ytd-watch-metadata>
+                    <div id="actions">
+                        <div id="top-level-buttons-computed">
+                            <segmented-like-dislike-button-view-model></segmented-like-dislike-button-view-model>
+                            <yt-button-view-model><button aria-label="Share"></button></yt-button-view-model>
+                        </div>
+                    </div>
+                    ${options.teaser === false ? "" : CHAT_TEASER}
+                </ytd-watch-metadata>
+                ${
+                    options.frame === false
+                        ? ""
+                        : '<div id="chat-container"><ytd-live-chat-frame id="chat"></ytd-live-chat-frame></div>'
+                }`;
+            const frame = document.querySelector("#chat") as ChatFrameProbe | null;
+            if (frame) {
+                frame.collapsed = options.collapsed ?? true;
+                frame.data = { liveChatRenderer: { isReplay: options.isReplay ?? true } };
+                if (options.nativeMethod !== false) {
+                    frame.onShowHideChat = vi.fn(() => {
+                        frame.collapsed = !frame.collapsed;
+                    });
+                }
+            }
+            return frame as ChatFrameProbe;
+        }
+
+        const button = (): HTMLButtonElement | null =>
+            document.querySelector(`button[data-yt-tweaks-chat-replay-button]`);
+
+        it("injects the icon button directly after like/dislike and hides the teaser", () => {
+            settings.watchPage.chatReplayButton = true;
+            buildChatReplay();
+            watchPageFeature.pages.watch!.run!(ctx);
+            const like = document.querySelector("segmented-like-dislike-button-view-model")!;
+            const injected = button();
+            expect(injected).not.toBeNull();
+            expect(like.nextElementSibling).toBe(injected);
+            expect(document.querySelector("#teaser-carousel")!.hasAttribute("data-yt-tweaks-chat-teaser")).toBe(true);
+            expect(injected!.getAttribute("aria-pressed")).toBe("false");
+            expect(injected!.getAttribute("aria-label")).toBe("Chatwiedergabe anzeigen");
+        });
+
+        it("calls YouTube's own onShowHideChat() and syncs the pressed state", async () => {
+            settings.watchPage.chatReplayButton = true;
+            const frame = buildChatReplay();
+            watchPageFeature.pages.watch!.run!(ctx);
+            const injected = button()!;
+            injected.click();
+            expect(frame.onShowHideChat).toHaveBeenCalledTimes(1);
+            // * The sync runs after Polymer's computed `collapsed` settles (setTimeout 0).
+            await new Promise((r) => setTimeout(r, 10));
+            expect(injected.getAttribute("aria-pressed")).toBe("true");
+            expect(injected.getAttribute("aria-label")).toBe("Chatwiedergabe ausblenden");
+        });
+
+        it("does not inject for a non-replay without a teaser", () => {
+            settings.watchPage.chatReplayButton = true;
+            buildChatReplay({ isReplay: false, teaser: false });
+            watchPageFeature.pages.watch!.run!(ctx);
+            expect(button()).toBeNull();
+        });
+
+        it("does not replace an unavailable replay, even when the teaser is present", () => {
+            settings.watchPage.chatReplayButton = true;
+            const frame = buildChatReplay();
+            frame.data = {
+                liveChatRenderer: { isReplay: true },
+                conversationBarRenderer: { availabilityMessage: {} },
+            };
+            watchPageFeature.pages.watch!.run!(ctx);
+            expect(button()).toBeNull();
+            expect(document.querySelector("#teaser-carousel")!.hasAttribute("data-yt-tweaks-chat-teaser")).toBe(false);
+        });
+
+        it("works from the teaser before the chat frame is stamped (native teaser fallback)", () => {
+            settings.watchPage.chatReplayButton = true;
+            buildChatReplay({ frame: false });
+            watchPageFeature.pages.watch!.run!(ctx);
+            const injected = button();
+            expect(injected).not.toBeNull();
+            const item = document.querySelector<HTMLElement>("yt-carousel-item-view-model")!;
+            const clickSpy = vi.spyOn(item, "click");
+            injected!.click();
+            expect(clickSpy).toHaveBeenCalledTimes(1);
+            clickSpy.mockRestore();
+        });
+
+        it("is idempotent — repeated passes keep exactly one button", () => {
+            settings.watchPage.chatReplayButton = true;
+            buildChatReplay();
+            watchPageFeature.pages.watch!.run!(ctx);
+            watchPageFeature.pages.watch!.run!(ctx);
+            const buttons = document.querySelectorAll(`button[data-yt-tweaks-chat-replay-button]`);
+            expect(buttons).toHaveLength(1);
+        });
+
+        it("does not inject when the setting is off", () => {
+            buildChatReplay();
+            watchPageFeature.pages.watch!.run!(ctx);
+            expect(button()).toBeNull();
+            expect(document.querySelector("#teaser-carousel")!.hasAttribute("data-yt-tweaks-chat-teaser")).toBe(false);
+        });
+
+        it("restore removes the button, the teaser marker and the collapse listener", () => {
+            settings.watchPage.chatReplayButton = true;
+            const frame = buildChatReplay();
+            const removeSpy = vi.spyOn(frame, "removeEventListener");
+            watchPageFeature.pages.watch!.run!(ctx);
+            restoreWatchPage();
+            expect(button()).toBeNull();
+            expect(document.querySelector("#teaser-carousel")!.hasAttribute("data-yt-tweaks-chat-teaser")).toBe(false);
+            expect(removeSpy).toHaveBeenCalledWith("yt-chat-collapsed-changed", expect.any(Function));
+            removeSpy.mockRestore();
+        });
+    });
+
+    describe("CSS: chat replay teaser hide rule", () => {
+        it("emits the teaser hide rule only when chatReplayButton is enabled", () => {
+            const slice = settings.watchPage as unknown;
+            const enabledRules = watchPageFeature.pages.watch!.css!(slice, ctx);
+            expect(enabledRules.some((rule) => rule.includes("#teaser-carousel[data-yt-tweaks-chat-teaser]"))).toBe(
+                false,
+            );
+
+            settings.watchPage.chatReplayButton = true;
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            const rule = rules.find((r) => r.includes("#teaser-carousel[data-yt-tweaks-chat-teaser]"));
+            expect(rule).toBeDefined();
+            expect(rule).toContain("display: none !important");
+        });
+    });
+
     describe("CSS: Super Thanks hide (non-localized aria-label)", () => {
         it("emits a :has() hide rule when thanksButton=verstecken", () => {
             const slice = settings.watchPage as unknown;
@@ -313,7 +568,16 @@ describe("watch-page feature", () => {
         it("declares the expected liveApplyKeys", () => {
             expect(watchPageFeature.liveApplyKeys).toContain("watchPage.descriptionClickFold");
             expect(watchPageFeature.liveApplyKeys).toContain("watchPage.thanksButton");
+            expect(watchPageFeature.liveApplyKeys).toContain("watchPage.chatReplayButton");
             expect(watchPageFeature.liveApplyKeys).toContain("watchPage.enabled");
+            expect(watchPageFeature.liveApplyKeys).toContain("watchPage.actionsAlign");
+            expect(watchPageFeature.liveApplyKeys).toContain("watchPage.actionsGap");
+            expect(watchPageFeature.liveApplyKeys).not.toContain("watchPage.hideMemberButton");
+        });
+
+        it("does not emit the Join-button rule (owned by ads-hide membership)", () => {
+            const rules = watchPageFeature.pages.watch!.css!(settings.watchPage as unknown, ctx);
+            expect(rules.some((rule) => rule.includes("#sponsor-button"))).toBe(false);
         });
 
         it("is scoped to the watch page only", () => {
