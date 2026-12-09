@@ -1,7 +1,9 @@
 # ☰☰☰ CI — quality gate on every push/PR to main ☰☰☰
-# Runs the full local gate suite: typecheck (incl. tests), unit tests, docs gate,
-# format check, prod build. E2E is NOT run here: it needs captured YouTube DOM
+# Runs the full local gate suite: typecheck (incl. tests), unit tests with line coverage,
+# docs gate, format check, prod build. E2E is NOT run here: it needs captured YouTube DOM
 # fixtures which are deliberately not in the repo (they skip via fixture-harness).
+# Coverage runs in the gate so the coverage toolchain fails early, not first at release
+# time (the json-summary is only published as a release asset — ADR 0066).
 
 name: CI
 
@@ -29,7 +31,7 @@ jobs:
       # LABEL: the gates (order = fail-fast: cheapest first)
       - run: npm ci
       - run: npm run check
-      - run: npm test
+      - run: npm run test:coverage
       - run: npm run docs:check
       - run: npm run format:check
       - run: npm run build

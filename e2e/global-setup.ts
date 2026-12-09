@@ -5,7 +5,8 @@ import { startFixtureServer, FIXTURE_SERVER_PORT, type FixtureServer } from "./h
  * global so tests + teardown can read the base URL.
  *
  * ! Runs once before all tests. The server serves `__fixtures__/*.fixture.html` wrapped as
- *   renderable HTML documents at http://localhost:4174.
+ *   renderable HTML documents at http://127.0.0.1:4174. A missing fixtures directory does
+ *   not throw — the server starts with an empty route map (fresh clone).
  */
 
 let server: FixtureServer | null = null;

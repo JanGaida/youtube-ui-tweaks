@@ -7,9 +7,9 @@
  * this polyfill provides an in-memory + localStorage-backed equivalent so the
  * script boots.
  *
- * ! GM_addStyle is deliberately NOT polyfilled: the vite-plugin-monkey bundle checks
- *   `typeof GM_addStyle === 'function'` and falls back to appending a <style> element —
- *   the fallback path is fine under Playwright (and gets exercised for free).
+ * ! GM_addStyle IS polyfilled (in-memory <style> mount, see the function below): the
+ *   vite-plugin-monkey bundle checks `typeof GM_addStyle === 'function'`, so under Playwright the
+ *   polyfill path runs — the bundle's own fallback is never exercised.
  *
  * ! Polyfill is installed via `page.addInitScript` BEFORE the userscript, so the globals
  *   exist at `@run-at document-start` time.
@@ -72,6 +72,16 @@ export function buildGmPolyfillInitScript(): string {
         var entry = window.__gmCommands.find(function(c) { return c.label === label; });
         if (entry) { entry.fn(); return true; }
         return false;
+      };
+
+      // * Cross-tab settings sync — the userscript registers a value-change listener at boot.
+      //   Playwright tabs do not share Tampermonkey's GM event bus, so the stub only records the
+      //   registration (no cross-page delivery). Keeps the boot path identical to production.
+      window.__gmValueListeners = window.__gmValueListeners || [];
+      window.GM_addValueChangeListener = function(key, listener) {
+        var id = window.__gmValueListeners.length + 1;
+        window.__gmValueListeners.push({ id: id, key: key, listener: listener });
+        return id;
       };
 
       // ! The toggle menu command calls alert() — block native dialogs so Playwright doesn't
