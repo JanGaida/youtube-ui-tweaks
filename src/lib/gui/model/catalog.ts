@@ -496,6 +496,17 @@ export const CATALOG: Catalog = {
                         o("integrated", "opt.badgeIntegrated", "optdesc.badgeIntegrated"),
                     ],
                 },
+                {
+                    path: "hypeBadge.mode",
+                    labelKey: "field.hypeMode",
+                    kind: "select",
+                    groupKey: "subsec.hype",
+                    options: [
+                        o("standard", "opt.badgeStandard", "optdesc.badgeStandard"),
+                        o("hidden", "opt.badgeHidden", "optdesc.hypeBadgeHidden"),
+                        o("integrated", "opt.badgeIntegrated", "optdesc.badgeIntegrated"),
+                    ],
+                },
             ],
         },
         {
@@ -636,6 +647,14 @@ export const CATALOG: Catalog = {
                     kind: "segmented",
                     bool: true,
                     options: VISIBILITY_OPTIONS,
+                    groupKey: "subsec.channel",
+                },
+                {
+                    path: "metaChannelLink.enabled",
+                    labelKey: "field.channelLinkEnabled",
+                    kind: "segmented",
+                    bool: true,
+                    options: STATE_OPTIONS,
                     groupKey: "subsec.channel",
                 },
 
