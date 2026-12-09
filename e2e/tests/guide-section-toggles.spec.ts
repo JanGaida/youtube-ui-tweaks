@@ -69,9 +69,7 @@ test.describe("guide section toggles", () => {
         });
     });
 
-    test("hamburger visibility is reversible without reverting the presentation (drawer surface)", async ({
-        page,
-    }) => {
+    test("hamburger visibility is reversible without reverting the presentation (drawer surface)", async ({ page }) => {
         await openGuidePage(page);
 
         const launcher = page.locator('[data-field="guide.launcher"]');
