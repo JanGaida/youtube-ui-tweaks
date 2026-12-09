@@ -86,7 +86,7 @@ describe("category scene paint vocabulary", () => {
         const signalScenes = scenes.filter((file) =>
             readFileSync(new URL(file, scenesDir), "utf8").includes("yt-tweaks-pv-hit-signal"),
         );
-        expect(signalScenes.sort()).toEqual(["FeedChipsPv.svelte"]);
+        expect(signalScenes.sort()).toEqual(["FeedChipsPv.svelte", "HistoryPv.svelte"]);
     });
 
     it("carries no inline paint or raw color in any scene", () => {
@@ -167,6 +167,7 @@ describe("shared grid video item", () => {
         "VideoItemPv.svelte",
         "StartpagePv.svelte",
         "GuideSidebarPv.svelte",
+        "HistoryPv.svelte",
         "AdsPromotionsPv.svelte",
         "MenubarPv.svelte",
         "FeedChipsPv.svelte",

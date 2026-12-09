@@ -15,8 +15,11 @@ import { mastheadCssFeature } from "./masthead-css";
 import { mastheadButtonsFeature } from "./masthead-buttons";
 import { guideFeature } from "./guide";
 import { feedChipsFeature } from "./feed-chips";
+import { historyChipsFeature } from "./history-chips";
 import { watchChipsFeature } from "./watch-chips";
+import { channelChipsFeature } from "./channel-chips";
 import { startpageGridFeature } from "./startpage-grid";
+import { historyGridFeature } from "./history-grid";
 import { watchPageFeature } from "./watch-page";
 import { watchSecondaryFeature } from "./watch-secondary";
 
@@ -47,8 +50,11 @@ export function registerAllFeatures(): void {
     registerFeature(mastheadButtonsFeature);
     registerNextFeature(guideFeature);
     registerFeature(feedChipsFeature);
+    registerFeature(historyChipsFeature);
     registerFeature(watchChipsFeature);
+    registerFeature(channelChipsFeature);
     registerFeature(startpageGridFeature);
+    registerFeature(historyGridFeature);
     registerFeature(watchPageFeature);
     registerFeature(watchSecondaryFeature);
 }

@@ -80,12 +80,16 @@ describe("field catalog", () => {
         expect(new Set(paths).size).toBe(paths.length);
     });
 
-    it("declares the swatch role on the six chip color fields", () => {
+    it("declares the swatch role on the ten chip color fields", () => {
         const expected = new Map([
             ["feedChips.activeColor", "active"],
             ["feedChips.inactiveColor", "inactive"],
+            ["historyChips.activeColor", "active"],
+            ["historyChips.inactiveColor", "inactive"],
             ["watchChips.activeColor", "active"],
             ["watchChips.inactiveColor", "inactive"],
+            ["channelChips.activeColor", "active"],
+            ["channelChips.inactiveColor", "inactive"],
             ["chipSettings.uniform.activeColor", "active"],
             ["chipSettings.uniform.inactiveColor", "inactive"],
         ]);
@@ -175,7 +179,7 @@ describe("field catalog", () => {
         }
         // ! Deferred to the feature PRs (PR2–PR6): the settings schema lands ahead of the catalog
         //   slice. Each feature PR removes its prefix here together with the catalog entries.
-        const DEFERRED_PREFIXES = ["historyChips.", "channelChips.", "history.", "scrollToast."];
+        const DEFERRED_PREFIXES = ["scrollToast."];
         const missing = [...leafPaths(DEFAULT_SETTINGS)].filter(
             (path) => !covered.has(path) && !DEFERRED_PREFIXES.some((prefix) => path.startsWith(prefix)),
         );
@@ -603,6 +607,8 @@ describe("chip settings scope sections", () => {
             "chips-home-scroll",
             "chips-home",
             "chips-watch",
+            "chips-channel",
+            "chips-history",
         ]);
 
         const uniform = structuredClone(DEFAULT_SETTINGS);

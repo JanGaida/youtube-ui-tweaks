@@ -2,6 +2,7 @@ import type { Component } from "svelte";
 import AdsPromotionsPv from "./AdsPromotionsPv.svelte";
 import FeedChipsPv from "./FeedChipsPv.svelte";
 import GuideSidebarPv from "./GuideSidebarPv.svelte";
+import HistoryPv from "./HistoryPv.svelte";
 import MenubarPv from "./MenubarPv.svelte";
 import StartpagePv from "./StartpagePv.svelte";
 import SystemPv from "./SystemPv.svelte";
@@ -22,6 +23,7 @@ export type PreviewCategoryId =
     | "guide-sidebar"
     | "feed-chips"
     | "startpage"
+    | "history"
     | "watch-page"
     | "ads-promotions"
     | "system";
@@ -33,6 +35,7 @@ export const PREVIEWS: Record<PreviewCategoryId, Component> = {
     "guide-sidebar": GuideSidebarPv,
     "feed-chips": FeedChipsPv,
     startpage: StartpagePv,
+    history: HistoryPv,
     "watch-page": WatchPagePv,
     "ads-promotions": AdsPromotionsPv,
     system: SystemPv,
