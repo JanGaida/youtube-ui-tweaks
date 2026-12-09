@@ -69,6 +69,40 @@ export const CATEGORIES: CategoryDef[] = [
         ],
     },
     {
+        id: "guide-sidebar",
+        labelKey: "cat.guide-sidebar",
+        icon: "guide-sidebar",
+        sections: [
+            { id: "guide-verhalten", labelKey: "sec.guide-verhalten", descKey: "sec.guide-verhalten.desc" },
+            { id: "guide-ausgeklappt", labelKey: "sec.guide-ausgeklappt", descKey: "sec.guide-ausgeklappt.desc" },
+            { id: "guide-eingeklappt", labelKey: "sec.guide-eingeklappt", descKey: "sec.guide-eingeklappt.desc" },
+            { id: "guide-group-order", labelKey: "sec.guide-group-order", descKey: "sec.guide-group-order.desc" },
+            { id: "guide-group-main", labelKey: "sec.guide-group-main", descKey: "sec.guide-group-main.desc" },
+            {
+                id: "guide-group-subscriptions",
+                labelKey: "sec.guide-group-subscriptions",
+                descKey: "sec.guide-group-subscriptions.desc",
+            },
+            {
+                id: "guide-group-myYouTube",
+                labelKey: "sec.guide-group-myYouTube",
+                descKey: "sec.guide-group-myYouTube.desc",
+            },
+            {
+                id: "guide-group-moreFromYT",
+                labelKey: "sec.guide-group-moreFromYT",
+                descKey: "sec.guide-group-moreFromYT.desc",
+            },
+            {
+                id: "guide-group-discover",
+                labelKey: "sec.guide-group-discover",
+                descKey: "sec.guide-group-discover.desc",
+            },
+            { id: "guide-group-system", labelKey: "sec.guide-group-system", descKey: "sec.guide-group-system.desc" },
+            { id: "guide-showmore", labelKey: "sec.guide-showmore", descKey: "sec.guide-showmore.desc" },
+        ],
+    },
+    {
         id: "feed-chips",
         labelKey: "cat.feed-chips",
         icon: "feed-chips",

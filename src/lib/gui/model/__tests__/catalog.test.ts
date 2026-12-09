@@ -178,7 +178,6 @@ describe("field catalog", () => {
         const DEFERRED_PREFIXES = [
             "hypeBadge.",
             "metaChannelLink.",
-            "guide.",
             "historyChips.",
             "channelChips.",
             "history.",

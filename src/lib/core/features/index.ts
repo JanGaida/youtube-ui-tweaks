@@ -1,4 +1,5 @@
 import { registerFeature } from "../registry";
+import { registerNextFeature } from "../next";
 import { gridStylingFeature } from "./grid-styling";
 import { autoSyncBadgeFeature } from "./auto-sync-badge";
 import { dimWatchedFeature } from "./dim-watched";
@@ -9,6 +10,7 @@ import { hideElementsFeature } from "./hide-elements";
 import { adsHideFeature } from "./ads-hide";
 import { mastheadCssFeature } from "./masthead-css";
 import { mastheadButtonsFeature } from "./masthead-buttons";
+import { guideFeature } from "./guide";
 import { feedChipsFeature } from "./feed-chips";
 import { watchChipsFeature } from "./watch-chips";
 import { startpageGridFeature } from "./startpage-grid";
@@ -36,6 +38,7 @@ export function registerAllFeatures(): void {
     registerFeature(adsHideFeature);
     registerFeature(mastheadCssFeature);
     registerFeature(mastheadButtonsFeature);
+    registerNextFeature(guideFeature);
     registerFeature(feedChipsFeature);
     registerFeature(watchChipsFeature);
     registerFeature(startpageGridFeature);

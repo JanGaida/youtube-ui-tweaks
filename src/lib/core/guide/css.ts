@@ -1,0 +1,253 @@
+import type { GuideSettings } from "../settings";
+import { GUIDE_GROUPS } from "../features/guide-groups";
+import { resolveGuide, type GuidePlan } from "./resolve";
+import { entryHideRule, groupHideRule } from "./entries/selectors";
+import { COLLAPSER_ENTRY_SELECTOR, EXPANDER_ENTRY_SELECTOR, GUIDE_BUTTON_SELECTOR } from "./entries/keys";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: guide CSS — the single owner of every guide-surface rule
+// ─────────────────────────────────────────────────────────────────────────────
+// * One emitter, one offset rule per mode. No rule is produced by more than one branch:
+//   the old "visibility owns padding-left:0, styling owns the preset offset" split is gone.
+//
+// * Offset policy:
+//   - standard              → no offset rule (YT native; the mini-guide keeps its slot).
+//   - hidden                → no guide surface, content offset 0.
+//   - overlay (float)        → offset 0 permanently (content never reflows).
+//   - docked                 → offset 0 while closed; explicit width offset while open.
+//   - pinned                 → explicit width offset permanently.
+//   ! The offset is written to ONE carrier pair: `#content` is zeroed and `#page-manager`
+//     carries the offset. This removes both the mini-guide slot (72px) and any native
+//     `#content` margin, without adding two offsets. `standard` never touches either node.
+//
+// * Hiding is CSS-only (see entries/selectors.ts) — no element is marked from JS.
+
+/** Marker attribute of the extension-owned guide scrim (ADR 0001). */
+export const GUIDE_SCRIM_ATTR = "data-yt-tweaks-guide-scrim";
+
+const DRAWER = "tp-yt-app-drawer#guide";
+const CONTAINER = `${DRAWER} #contentContainer`;
+const CONTENT = "#page-manager";
+const CONTENT_WRAPPER = "#content";
+const MINI = "ytd-mini-guide-renderer";
+const RENDERER = "ytd-guide-renderer";
+/** YT's native expanded drawer width — used when no preset is selected. */
+const NATIVE_WIDTH_PX = 240;
+
+/**
+ * Builds all guide CSS rules for the current settings.
+ *
+ * @param g - The guide settings slice.
+ * @returns CSS rule strings (empty when the guide feature is disabled).
+ */
+export function guideCss(g: GuideSettings): string[] {
+    if (!g.enabled) return [];
+    const plan = resolveGuide(g);
+    const rules: string[] = [];
+
+    // ── Launcher ─────────────────────────────────────────────────────────────
+    if (plan.launcher === "hidden") {
+        rules.push(`${GUIDE_BUTTON_SELECTOR} { display: none !important; }`);
+    }
+
+    // ── Surface ──────────────────────────────────────────────────────────────
+    if (!plan.standard) {
+        // * Kill the mini-guide itself AND its reserved layout slot (the 72px rail). YT keeps
+        //   the slot through this variable even when the renderer is display:none.
+        rules.push(`${MINI} { display: none !important; }`);
+        rules.push(`ytd-app { --ytd-mini-guide-width: 0px !important; }`);
+    }
+    if (plan.hidden) {
+        rules.push(`${DRAWER} { display: none !important; }`);
+        rules.push(...zeroOffsetRules(`ytd-app`));
+    }
+
+    // ── Width (styling — applies to standard too) ────────────────────────────
+    // * The surface decides the content offset; the width itself is a styling tweak and must
+    //   work in `standard` as well (otherwise the field is dead in the default surface).
+    if (!plan.hidden && plan.widthPx !== null) {
+        const px = plan.widthPx;
+        rules.push(`ytd-app { --app-drawer-width: ${px}px !important; }`);
+        rules.push(
+            `${DRAWER}, ${CONTAINER}, ${RENDERER} { width: ${px}px !important; min-width: ${px}px !important; max-width: ${px}px !important; }`,
+        );
+    }
+
+    if (plan.standard && plan.widthPx !== null) {
+        // * Standard: only the OPEN drawer gets the preset offset; the collapsed mini-guide
+        //   keeps YT's native 72px slot.
+        rules.push(...offsetRules(`ytd-app:has(${DRAWER}[opened])`, plan.widthPx));
+    }
+
+    if (plan.drawerSurface) {
+        // ── Drawer top: the live masthead is the only brand row ──────────────
+        // * YouTube clones a brand header into the drawer (`#header` = #guide-button +
+        //   ytd-topbar-logo-renderer). It is NOT a ytd-masthead, so no masthead rule can style
+        //   it, and it duplicates/covers the user's configured top row. Hide it and start the
+        //   panel at the masthead bottom — the drawer then renders only below the masthead.
+        // ! The margin is on the renderer, never on the drawer host: the host rect is
+        //   scroll/transform dependent (live probe 2026-12-01: host top -120 while the panel
+        //   content sits at 0).
+        rules.push(`${DRAWER} #header { display: none !important; }`);
+        rules.push(`${DRAWER} ${RENDERER} { margin-top: var(--ytd-masthead-height, 56px) !important; }`);
+
+        // ── Offset / overlay ─────────────────────────────────────────────────
+        if (plan.overlay) {
+            rules.push(...zeroOffsetRules(`ytd-app`));
+            rules.push(`${DRAWER} { z-index: 2010 !important; }`);
+            // * Content stacking cap: YouTube's sticky/frosted chip bar raises itself above the
+            //   content only once it is stuck and can then outrank the drawer. Isolating the
+            //   content carrier keeps every content-level stack below the drawer and scrim,
+            //   without touching the masthead (2020) or the drawer's own z-index.
+            rules.push(`ytd-app:has(${DRAWER}[opened]) ${CONTENT} { isolation: isolate !important; }`);
+            rules.push(`${DRAWER} #scrim { display: none !important; }`);
+            rules.push(...scrimRules());
+        } else if (plan.pinned) {
+            // * Pinned: always offset by the effective width (native 240 when no preset).
+            rules.push(`${DRAWER} { z-index: 2015 !important; }`);
+            rules.push(...offsetRules(`ytd-app`, plan.widthPx ?? NATIVE_WIDTH_PX));
+        } else {
+            // * Docked: closed → 0; open → effective width.
+            rules.push(`${DRAWER} { z-index: 2015 !important; }`);
+            rules.push(
+                `ytd-app:not(:has(${DRAWER}[opened])) ${CONTENT_WRAPPER}, ytd-app:not(:has(${DRAWER}[opened])) ${CONTENT} { padding-left: 0 !important; margin-left: 0 !important; }`,
+            );
+            rules.push(...offsetRules(`ytd-app:has(${DRAWER}[opened])`, plan.widthPx ?? NATIVE_WIDTH_PX));
+        }
+
+        // ── Masthead backdrop pin (every drawer surface) ──────────────────────
+        // * `#frosted-glass` is 112 px (masthead 56 + native chip bar 56) and lives in the
+        //   masthead layer (2020) — above the panel once the drawer sits below the masthead
+        //   (docked/pinned 2015, float 2010). While the drawer is open it would veil the panel
+        //   top at 56–112 (the first entry). Pin it to the masthead height only in this state,
+        //   so the drawer top and the chips render like `standard`; closed stays native.
+        rules.push(
+            `ytd-app:has(${DRAWER}[opened]) #frosted-glass { height: var(--ytd-masthead-height, 56px) !important; min-height: 0 !important; max-height: var(--ytd-masthead-height, 56px) !important; }`,
+        );
+        // ── Float look ───────────────────────────────────────────────────────
+        // * The drawer host fills the viewport, so a background or backdrop-filter on it veils
+        //   the whole page (chips included) and blurs the masthead area. The visible surface is
+        //   the guide panel, which starts below the masthead; the host and its wrappers stay
+        //   transparent.
+        if (plan.presentation === "float") {
+            rules.push(
+                `${DRAWER}[opened] { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }`,
+            );
+            rules.push(
+                `${DRAWER}[opened] #contentContainer, ${DRAWER}[opened] #guide-content { background: transparent !important; }`,
+            );
+            rules.push(
+                `${DRAWER}[opened] ${RENDERER} { background-color: color-mix(in srgb, var(--yt-spec-base-background, #0f0f0f) 75%, transparent) !important; -webkit-backdrop-filter: blur(12px) !important; backdrop-filter: blur(12px) !important; min-height: calc(100vh - var(--ytd-masthead-height, 56px)) !important; }`,
+            );
+            // * Outside-click: the drawer host still spans the whole viewport. With
+            //   `pointer-events: auto` it swallows every click before the scrim (z 2009), so
+            //   the gray main area never closes the drawer (live probe 2026-12-01:
+            //   elementFromPoint over the gray area returned tp-yt-app-drawer#guide). The host
+            //   passes through; the panel opts back in.
+            rules.push(`${DRAWER}[opened] { pointer-events: none !important; }`);
+            rules.push(`${DRAWER}[opened] #contentContainer { pointer-events: auto !important; }`);
+        }
+    }
+
+    // ── Mini-guide text (standard only) ──────────────────────────────────────
+    if (plan.standard && plan.miniGuideIconOnly) {
+        // ! Specificity: the `#endpoint` variant wins over YT's ShadyCSS rule; the plain
+        //   `.title` variant keeps the behavior when the anchor id differs.
+        rules.push(
+            `ytd-mini-guide-entry-renderer #endpoint .title, ytd-mini-guide-entry-renderer .title { display: none !important; }`,
+        );
+        rules.push(`ytd-mini-guide-entry-renderer tp-yt-paper-tooltip { display: none !important; }`);
+    }
+
+    // ── Expanded-guide styling ───────────────────────────────────────────────
+    if (!plan.showFooter) {
+        rules.push(`${RENDERER} #footer { display: none !important; }`);
+    }
+
+    // * Drawer brand copy (design-contracts.md): drawer surfaces hide the drawer's own `#header`
+    //   (see the drawer-surface block above) — the live masthead is the only brand row. This
+    //   rule only hides the extension's own masthead bars inside the drawer, so their buttons
+    //   cannot appear twice when YT clones the masthead into the drawer.
+    rules.push(
+        `${DRAWER} #yt-tweaks-leftbar, ${DRAWER} #yt-tweaks-rightbar, ${DRAWER} #yt-tweaks-homebar { display: none !important; }`,
+    );
+
+    // ── "Mehr anzeigen" button ───────────────────────────────────────────────
+    if (!plan.showMoreButton) {
+        rules.push(`${EXPANDER_ENTRY_SELECTOR}, ${COLLAPSER_ENTRY_SELECTOR} { display: none !important; }`);
+    }
+
+    // ── Entries + groups (CSS-only hiding) ───────────────────────────────────
+    for (const [key, hidden] of Object.entries(g.entries.hidden)) {
+        if (!hidden) continue;
+        const rule = entryHideRule(key);
+        if (rule) rules.push(rule);
+    }
+    for (const [groupId, hidden] of Object.entries(g.entries.groups.hidden)) {
+        if (!hidden) continue;
+        const rule = groupHideRule(groupId);
+        if (rule) rules.push(rule);
+    }
+    // * Empty sections: every KNOWN entry of the group is hidden → hide the section.
+    //   Dynamic, untracked entries (e.g. subscribed channels) keep a section visible — a
+    //   documented boundary, because CSS cannot test computed visibility.
+    for (const group of GUIDE_GROUPS) {
+        if (g.entries.groups.hidden[group.id]) continue;
+        const allHidden = group.entryKeys.length > 0 && group.entryKeys.every((key) => g.entries.hidden[key]);
+        if (!allHidden) continue;
+        const rule = groupHideRule(group.id);
+        if (rule) rules.push(rule);
+    }
+
+    return rules;
+}
+
+/**
+ * Zeroes both content-offset carriers.
+ *
+ * * `#content` is the wrapper that reserves the mini-guide slot; `#page-manager` is the
+ *   native content offset. Zeroing both is safe for "no offset" states and removes the
+ *   reserved rail regardless of which node carries it on the current YT build.
+ *
+ * @param scope - Selector prefix (e.g. `ytd-app` or a state selector).
+ * @returns CSS rule strings.
+ */
+function zeroOffsetRules(scope: string): string[] {
+    return [
+        `${scope} ${CONTENT_WRAPPER}, ${scope} ${CONTENT} { padding-left: 0 !important; margin-left: 0 !important; }`,
+    ];
+}
+
+/**
+ * Writes the content offset to ONE carrier pair.
+ *
+ * * `#content` is zeroed; `#page-manager` carries exactly one offset property (`padding-left`).
+ *   Never both padding and margin on the same node — that doubles the offset.
+ *
+ * @param scope - Selector prefix (e.g. a drawer-state selector).
+ * @param px    - The effective drawer width in CSS pixels.
+ * @returns CSS rule strings.
+ */
+function offsetRules(scope: string, px: number): string[] {
+    return [
+        `${scope} ${CONTENT_WRAPPER} { padding-left: 0 !important; margin-left: 0 !important; }`,
+        `${scope} ${CONTENT} { padding-left: ${px}px !important; margin-left: 0 !important; }`,
+    ];
+}
+
+/**
+ * Scrim rules for overlay presentations.
+ *
+ * * Visibility is pure CSS (`:has(#guide[opened])`) — no observer and no state flag.
+ */
+function scrimRules(): string[] {
+    return [
+        `[${GUIDE_SCRIM_ATTR}] { position: fixed !important; top: var(--ytd-masthead-height, 56px) !important; right: 0 !important; bottom: 0 !important; left: 0 !important; z-index: 2009 !important; background: rgba(0, 0, 0, 0.25) !important; cursor: pointer !important; display: none !important; }`,
+        `ytd-app:has(${DRAWER}[opened]) [${GUIDE_SCRIM_ATTR}] { display: block !important; }`,
+    ];
+}
+
+/** Exposed for tests: the resolved plan of a settings slice. */
+export function planOf(g: GuideSettings): GuidePlan {
+    return resolveGuide(g);
+}

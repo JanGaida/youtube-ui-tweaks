@@ -12,6 +12,7 @@ import log, { isDebugEnabled, SCOPES, nextRunId, withLogContext, toErrorInfo } f
 import { injectCSSString } from "./css";
 import { markLayoutDirty } from "./layout-version";
 import { bumpSettingsRevision } from "./settings-revision";
+import { applyNow, resetNextCore, scheduleApply, startNextCore, stopNextCore } from "./next";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: Observer — thin dispatcher over the FeatureRegistry + PageContext
@@ -42,6 +43,20 @@ export function setCurrentLocale(l: string): void {
 }
 
 let observer: MutationObserver | null = null;
+
+/**
+ * Builds the context handed to the next core (settings are the live ref).
+ *
+ * @returns The page context, or null while settings are not loaded.
+ */
+function nextCtx(): PageCtx | null {
+    if (!currentSettings) return null;
+    try {
+        return { ...getPageCtx(), settings: currentSettings };
+    } catch {
+        return buildPageCtx(currentSettings);
+    }
+}
 
 /**
  * Reports whether the MutationObserver is currently observing.
@@ -233,12 +248,15 @@ export function startObserver(): void {
     window.addEventListener("yt-navigate-finish", onNavigate);
     window.addEventListener("resize", onViewportResize, { passive: true });
     markLayoutDirty();
+    // * Next core: dirty-scope routing for migrated features (currently the guide domain).
+    startNextCore(nextCtx);
     log.info(SCOPES.OBSERVER, "observer started", { target: target.id ? `#${target.id}` : "documentElement" });
 }
 
 /** Stops the observer, removes the SPA navigation listener, and cancels any pending pass. */
 export function stopObserver(): void {
     const wasRunning = observer !== null;
+    stopNextCore();
     if (observer) {
         observer.disconnect();
         observer = null;
@@ -328,6 +346,8 @@ export function applyAllLive(settings: Settings): void {
     }
     const liveCtx = { ...ctx, settings };
     applyCSSFromRegistry(liveCtx);
+    // * Next-core features re-derive their CSS and reconcile once (idempotent).
+    applyNow(liveCtx);
 }
 
 /**
@@ -341,6 +361,7 @@ export function applyAllLive(settings: Settings): void {
  * @param settings - The settings now in effect.
  */
 export function restoreAndRunAll(settings: Settings): void {
+    resetNextCore();
     registryRestoreAll();
     applyAllLive(settings);
     runAll();
@@ -374,6 +395,8 @@ export function scheduleLiveApply(settings: Settings, changedKey?: string): void
         ctx = buildPageCtx(settings);
     }
     registryScheduleLiveApply(settings, changedKey, ctx, (css) => injectCSSString(css));
+    // * Next core coalesces its own CSS + reconcile pass (frame-batched).
+    scheduleApply();
 }
 
 /** Flushes any pending debounced live-apply immediately (used on save/import). */
@@ -389,4 +412,5 @@ export function flushLiveApply(): void {
         ctx = buildPageCtx(currentSettings);
     }
     registryFlushLiveApply(currentSettings, ctx, (css) => injectCSSString(css));
+    applyNow({ ...ctx, settings: currentSettings });
 }
