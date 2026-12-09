@@ -30,6 +30,8 @@ const TVFILM_OFFER_FIXTURE = "/tvfilm-offer-module.fixture.html";
 const TVFILM_OFFER_FIXTURE_PATH = resolve(process.cwd(), "src/lib/core/__fixtures__/tvfilm-offer-module.fixture.html");
 const SUGGESTED_BY_FIXTURE = "/watch-suggested-by.fixture.html";
 const SUGGESTED_BY_FIXTURE_PATH = resolve(process.cwd(), "src/lib/core/__fixtures__/watch-suggested-by.fixture.html");
+const TIMELY_SHELF_FIXTURE = "/watch-timely-shelf.fixture.html";
+const TIMELY_SHELF_FIXTURE_PATH = resolve(process.cwd(), "src/lib/core/__fixtures__/watch-timely-shelf.fixture.html");
 const PREMIUM_SIDEBAR_RULE = `ytd-watch-next-secondary-results-renderer yt-lockup-view-model:has(a[href*="/premium"])`;
 
 test.describe("ads-hide", () => {
@@ -42,6 +44,14 @@ test.describe("ads-hide", () => {
         expect(css!).toContain("ytd-mealbar-promo-renderer");
         expect(css!).toContain("ytd-tvfilm-offer-module-renderer");
         expect(css!).toContain("#always-shown");
+    });
+
+    test("products-in-video shelf rule is present by default", async ({ page }) => {
+        await openFixtureWithUserscript(page, FIXTURE, false);
+
+        const css = await page.locator("#yt-tweaks-css").textContent();
+        expect(css).toBeTruthy();
+        expect(css!).toContain(".ytp-timely-shelf-overlay");
     });
 
     test("Join-button rule follows the membership group, not the promo group", async ({ page }) => {
@@ -484,5 +494,35 @@ describeSuggestedBy("ads-hide suggested-by row", () => {
         expect(await row.isVisible()).toBe(false);
         expect(await alwaysShown.isVisible()).toBe(false);
         expect(await page.locator("ytd-watch-metadata #description").first().isVisible()).toBe(true);
+    });
+});
+
+// * In-player "products in video" shopping shelf (`.ytp-timely-shelf-overlay`): curated default
+// * `hideVideoProducts: true` hides the banner inside `#movie_player`; switching the promo group
+// * to `show` removes the rule and re-shows it. User-reported live DOM.
+const describeTimelyShelf = existsSync(TIMELY_SHELF_FIXTURE_PATH) ? test.describe : test.describe.skip;
+
+describeTimelyShelf("ads-hide products in video", () => {
+    test("hides the timely shelf by default and restores it in show mode", async ({ page }) => {
+        await openFixtureWithUserscript(page, TIMELY_SHELF_FIXTURE, false);
+
+        // * Default mode "hide" → the shelf wrapper is CSS-hidden.
+        expect(await page.locator(".ytp-timely-shelf-overlay").isVisible()).toBe(false);
+
+        // * Promo group "show" → the rule is dropped and the shelf is visible again.
+        await page.evaluate(() => {
+            const w = window as any;
+            const current = JSON.parse(w.GM_getValue("ytTweaksSettings", "{}"));
+            current.ads = current.ads || {};
+            current.ads.promo = current.ads.promo || {};
+            current.ads.promo.mode = "show";
+            w.GM_setValue("ytTweaksSettings", JSON.stringify(current));
+        });
+        await page.reload();
+        await injectUserscriptAfterLoad(page, false);
+
+        const css = await page.locator("#yt-tweaks-css").textContent();
+        expect(css).not.toContain(".ytp-timely-shelf-overlay");
+        expect(await page.locator(".ytp-timely-shelf-overlay").isVisible()).toBe(true);
     });
 });

@@ -331,6 +331,44 @@ describe("ads-hide partner attribution (hideSuggestedBy)", () => {
     });
 });
 
+describe("ads-hide products in video (hideVideoProducts)", () => {
+    const SHELF_RULE = `.ytp-timely-shelf-overlay { display: none !important; }`;
+
+    it("emits the timely-shelf rule in granular mode when hideVideoProducts is on", () => {
+        const a = granular();
+        a.promo.hideVideoProducts = true;
+        expect(cssOf(a)).toContain(SHELF_RULE);
+    });
+
+    it("does not emit the timely-shelf rule when hideVideoProducts is off", () => {
+        const a = granular();
+        a.promo.hideVideoProducts = false;
+        expect(cssOf(a).find((r) => r.includes("ytp-timely-shelf-overlay"))).toBeUndefined();
+    });
+
+    it("does not emit the timely-shelf rule when the promo group is set to show", () => {
+        const a = granular();
+        a.promo.mode = "show";
+        a.promo.hideVideoProducts = true;
+        expect(cssOf(a).find((r) => r.includes("ytp-timely-shelf-overlay"))).toBeUndefined();
+    });
+
+    it("defaults hide the products-in-video overlay (curated default)", () => {
+        expect(cssOf(ads())).toContain(SHELF_RULE);
+    });
+
+    it("stays conservative: no featured-product pill or shopping cards rule", () => {
+        const rule = cssOf(ads()).find((r) => r.includes("ytp-timely-shelf-overlay"));
+        expect(rule).toBe(SHELF_RULE);
+        expect(rule).not.toContain("ytp-featured-product");
+        expect(rule).not.toContain("ytp-cards-button");
+    });
+
+    it("lists the products-in-video toggle in liveApplyKeys", () => {
+        expect(adsHideFeature.liveApplyKeys).toContain("ads.promo.hideVideoProducts");
+    });
+});
+
 describe("ads-hide surveys (hideInlineSurvey / hideRecommendationSurvey)", () => {
     const INLINE_RULE = `ytd-rich-section-renderer:has(ytd-inline-survey-renderer) { display: none !important; }`;
     const RECOMMENDATION_RULE = `yt-slimline-survey-view-model, .ytLockupAttachmentsViewModelAttachment:has(yt-slimline-survey-view-model), lockup-attachments-view-model:has(> .ytLockupAttachmentsViewModelAttachment:only-child):has(yt-slimline-survey-view-model) { display: none !important; }`;

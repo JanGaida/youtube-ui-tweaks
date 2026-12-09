@@ -97,7 +97,7 @@ export const TRANSLATIONS = {
         // MARK: Ads & Promotions — Section
         "sec.promo-hide": "Werbung",
         "sec.promo-hide.desc":
-            "Premium-Werbung, Marken-Video-Werbung, Großbild-Werbung, Angebote für Kauf & Verleih und „Vorschlag von“-Zeilen.",
+            "Premium-Werbung, Marken-Video-Werbung, Großbild-Werbung, Angebote für Kauf & Verleih, „Vorschlag von“-Zeilen und Produkt-Einblendungen im Player.",
         "sec.shelves": "Regale",
         "sec.shelves.desc":
             "Empfehlungsregale auf Start und Abos: „Weitere Themen entdecken“, Shorts, Gaming (auch dynamisch), Playables, „Weiter ansehen“ und Mix.",
@@ -595,6 +595,7 @@ export const TRANSLATIONS = {
         "ads.promo.hideBigScreenAds": "Großbild-Werbung",
         "ads.promo.hideFilmOffers": "Kauf & Verleih",
         "ads.promo.hideSuggestedBy": "\u201eVorschlag von\u201c",
+        "ads.promo.hideVideoProducts": "Produkte im Video",
         "ads.membership.hideMemberOnly": "Nur für Mitglieder",
         "ads.shelves.hideDiscoverSection": "\u201eWeitere Themen entdecken\u201c",
         "ads.shelves.hideShortsShelf": "Shorts-Regal",
@@ -1210,6 +1211,7 @@ export const TRANSLATIONS = {
         "fielddesc.ads.promo.hideFilmOffers":
             "Blendet den Hinweis auf Kauf & Verleih für Filme und Serien in der Seitenleiste ein oder aus.",
         "fielddesc.ads.promo.hideSuggestedBy": "Blendet die Herkunftsangabe des Partners unter dem Video ein oder aus.",
+        "fielddesc.ads.promo.hideVideoProducts": "Blendet Produkt-Einblendungen im Player ein oder aus.",
         "fielddesc.ads.membership.hideMemberOnly": "Blendet Inhalte nur für Mitglieder ein oder aus.",
         "fielddesc.ads.membership.hideMemberButton":
             "Blendet den „Mitglied werden“-Button unter dem Video ein oder aus.",
@@ -1313,7 +1315,7 @@ export const TRANSLATIONS = {
         // MARK: Ads & Promotions — Section
         "sec.promo-hide": "Promo & Ads",
         "sec.promo-hide.desc":
-            "Premium ads, brand-video ads, big-screen ads, purchase and rental offers, and “Suggested by” rows.",
+            "Premium ads, brand-video ads, big-screen ads, purchase and rental offers, “Suggested by” rows, and product overlays in the player.",
         "sec.shelves": "Shelves",
         "sec.shelves.desc":
             "Recommendation shelves on Home and Subscriptions: “Discover more topics”, Shorts, gaming (including dynamic), Playables, “Continue watching” and Mix.",
@@ -1810,6 +1812,7 @@ export const TRANSLATIONS = {
         "ads.promo.hideBigScreenAds": "Big-screen ads",
         "ads.promo.hideFilmOffers": "Purchases & rentals",
         "ads.promo.hideSuggestedBy": "\u201cSuggested by\u201d",
+        "ads.promo.hideVideoProducts": "Products in video",
         "ads.membership.hideMemberOnly": "Members-only content",
         "ads.shelves.hideDiscoverSection": "\u201cDiscover more topics\u201d",
         "ads.shelves.hideShortsShelf": "Shorts shelf",
@@ -2400,6 +2403,7 @@ export const TRANSLATIONS = {
         "fielddesc.ads.promo.hideFilmOffers":
             "Hides the purchase and rental offer for films and series in the sidebar.",
         "fielddesc.ads.promo.hideSuggestedBy": "Shows or hides the partner attribution row below the video.",
+        "fielddesc.ads.promo.hideVideoProducts": "Shows or hides product overlays in the player.",
         "fielddesc.ads.membership.hideMemberOnly": "Shows or hides members-only content.",
         "fielddesc.ads.membership.hideMemberButton": "Shows or hides the Join button below the video.",
         "fielddesc.ads.shelves.hideDiscoverSection":

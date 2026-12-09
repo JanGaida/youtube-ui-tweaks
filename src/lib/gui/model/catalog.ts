@@ -1905,6 +1905,14 @@ export const CATALOG: Catalog = {
                     options: VISIBILITY_OPTIONS,
                     visibleWhen: { path: "ads.promo.mode", equals: "granular" },
                 },
+                {
+                    path: "ads.promo.hideVideoProducts",
+                    labelKey: "ads.promo.hideVideoProducts",
+                    kind: "segmented",
+                    bool: true,
+                    options: VISIBILITY_OPTIONS,
+                    visibleWhen: { path: "ads.promo.mode", equals: "granular" },
+                },
             ],
         },
         {

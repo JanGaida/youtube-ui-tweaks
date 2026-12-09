@@ -21,6 +21,9 @@ classDiagram
     +boolean hidePremiumBanner
     +boolean hideBrandVideoPromo
     +boolean hideBigScreenAds
+    +boolean hideFilmOffers
+    +boolean hideSuggestedBy
+    +boolean hideVideoProducts
   }
   class AdsMembershipSettings {
     +AdsGroupMode mode
@@ -71,7 +74,7 @@ flowchart TD
 
   subgraph Feature["ads-hide feature (registry)"]
     Gate["adsHides(mode, hideX)"]
-    CSS["adsCss: pure CSS :has rules<br/>(premium banner + sidebar card,<br/>membership, shelves)"]
+    CSS["adsCss: pure CSS rules<br/>(premium banner + sidebar card,<br/>membership, shelves, products overlay)"]
     Run["adsRun: DOM pass (shorts shelf,<br/>member-only shelf text fallback)"]
   end
 
@@ -153,6 +156,26 @@ touched.
 ! Firefox rejects `:has()` nested inside `:has()` and drops the whole rule (verified live
 2026-11-28: the row stayed visible while `Element.matches()` threw "not a valid selector"). Keep
 any container guard on `:only-child`/`:not()` instead; the row selector is the functional half.
+
+## Products In Video Overlay (Player)
+
+The `hideVideoProducts` flag (`ads.promo.mode` gate) hides the in-player shopping timely shelf
+("N Produkte im Video", e.g. "2 Produkte im Video" plus the "Ansehen" and actions buttons). The
+banner is the `.ytp-timely-shelf-overlay` wrapper inside the `#movie_player` overlays container
+(`.ytp-overlays-container` > `.ytp-overlay-bottom-left`); the inner
+`yt-shopping-timely-shelf-content-view-model` carries the visible-state class. One pure CSS rule
+hides the complete overlay:
+
+    .ytp-timely-shelf-overlay { display: none !important; }
+
+The player subtree is deliberately skipped by the observer (player-only mutation batches), so this
+surface MUST stay pure CSS — no DOM pass, no marker; CSS is also re-render-safe. The rule is emitted
+through `pages["*"]`, so it applies wherever the player renders (watch page and miniplayer), not
+just `/watch`. Scope is conservative: only the shelf wrapper. The featured-product pill
+(`.ytp-featured-product` in `.ytp-suggested-action`), the shopping cards button
+(`ytp-cards-button-icon-shopping`) and the timely-actions content stay untouched. Drift mode: a
+renamed wrapper under-hides (the banner reappears) with no collateral. Live evidence: user-reported
+player DOM (2026-12-09), light DOM (no shadow root).
 
 ## Membership Hiding (Member-Only Grid/Sidebar + Join Button)
 
@@ -273,7 +296,7 @@ adopt and preview.
 ```mermaid
 flowchart TB
   subgraph Supported["Supported (ads-hide)"]
-    S1[Promo group - premium ads (banner + watch-sidebar card), brand-video promo, big-screen, film purchase/rental offer module, Vorschlag-von-Zeile]
+    S1[Promo group - premium ads (banner + watch-sidebar card), brand-video promo, big-screen, film purchase/rental offer module, Vorschlag-von-Zeile, in-player products overlay]
     S2[Shelves group - discover, shorts, game, dynamic game, playables, continue watching, mix]
     S3[Survey group - inline star-rating survey + per-card recommendation survey]
     S4[Membership group - member-only grid items + watch sidebar, Join button]
@@ -304,6 +327,7 @@ flowchart TB
   `src/lib/core/__tests__/premium-sidebar-promo.fixture.test.ts`,
   `src/lib/core/__tests__/tvfilm-offer-module.fixture.test.ts`,
   `src/lib/core/__tests__/watch-suggested-by.fixture.test.ts`,
+  `src/lib/core/__tests__/watch-timely-shelf.fixture.test.ts`,
   `e2e/tests/ads-section-gates.spec.ts`, `e2e/tests/ads-hide.spec.ts`
 - DOM-Fixture: `src/lib/core/__fixtures__/member-only-lockup.fixture.html` (live lockup, 2026-10-24),
   `src/lib/core/__fixtures__/artist-mixes-shelf.fixture.html` (raw DOM paste, 2026-11-16),
@@ -313,16 +337,23 @@ flowchart TB
   `src/lib/core/__fixtures__/tvfilm-offer-module.fixture.html` (watch sidebar with the film offer
   module + recommendation control, capture scene `tvfilm-offer-module`, 2026-11-28),
   `src/lib/core/__fixtures__/watch-suggested-by.fixture.html` (watch metadata with the partner
-  attribution row, capture scene `watch-suggested-by`, 2026-11-28)
+  attribution row, capture scene `watch-suggested-by`, 2026-11-28),
+  `src/lib/core/__fixtures__/watch-timely-shelf.fixture.html` (user-reported player DOM with the
+  shopping timely shelf, capture scene `watch-timely-shelf`, 2026-12-09)
 - Marker pattern: [ADR 0001](../adr/0001-marker-attribute-over-inline-style.md)
 
-Verified: 2026-11-29 — against `src/lib/core/features/ads-hide.ts`, `src/lib/core/ads.ts`,
+Verified: 2026-12-09 — against `src/lib/core/features/ads-hide.ts`, `src/lib/core/ads.ts`,
 `src/lib/core/settings.ts` (`ADS_GROUP_MODES`, `AdsGroupMode`, `adsHides`, nested group shapes +
 flat/enabled/membership migration), `src/lib/core/locale.ts` (adsText), `src/lib/gui/model/catalog.ts`,
 `src/lib/gui/model/catalog-utils.ts`, `src/lib/gui/components/SectionList.svelte`,
 `src/lib/gui/components/FieldRenderer.svelte`, `src/lib/gui/components/Segmented.svelte`,
 `src/lib/gui/i18n-translations.ts` @ working tree
-(2026-11-28: added `ads.promo.hideFilmOffers` — hides the film/series purchase & rental offer module
+(2026-12-09: added `ads.promo.hideVideoProducts` — hides the in-player shopping timely shelf
+`.ytp-timely-shelf-overlay` inside `#movie_player` with one pure CSS rule (the player subtree is
+observer-skipped), emitted through `pages["*"]` so it also covers the miniplayer; conservative scope
+(featured-product pill and shopping cards button untouched); curated default `true`; unit test,
+capture scene `watch-timely-shelf`, user-reported fixture test and E2E coverage added;
+2026-11-28: added `ads.promo.hideFilmOffers` — hides the film/series purchase & rental offer module
 `ytd-tvfilm-offer-module-renderer` and its `#offer-module` wrapper in the watch sidebar, guarded by
 `:has(ytd-tvfilm-offer-module-renderer)` with the bare renderer as relocation backstop; curated
 default `true`; unit test, capture scene `tvfilm-offer-module`, fixture test and E2E coverage added;
