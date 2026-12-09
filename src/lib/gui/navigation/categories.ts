@@ -116,6 +116,8 @@ export const CATEGORIES: CategoryDef[] = [
             { id: "chips-uniform", labelKey: "sec.chips-uniform", descKey: "sec.chips-uniform.desc" },
             { id: "chips-home", labelKey: "sec.chips-home", descKey: "sec.chips-home.desc" },
             { id: "chips-watch", labelKey: "sec.chips-watch", descKey: "sec.chips-watch.desc" },
+            { id: "chips-channel", labelKey: "sec.chips-channel", descKey: "sec.chips-channel.desc" },
+            { id: "chips-history", labelKey: "sec.chips-history", descKey: "sec.chips-history.desc" },
         ],
     },
     {
@@ -123,6 +125,21 @@ export const CATEGORIES: CategoryDef[] = [
         labelKey: "cat.startpage",
         icon: "startpage",
         sections: [{ id: "startpage-grid", labelKey: "sec.startpage-grid", descKey: "sec.startpage-grid.desc" }],
+    },
+    {
+        id: "history",
+        labelKey: "cat.history",
+        icon: "history",
+        sections: [
+            { id: "history-layout", labelKey: "sec.history-layout", descKey: "sec.history-layout.desc" },
+            { id: "history-headings", labelKey: "sec.history-headings", descKey: "sec.history-headings.desc" },
+            { id: "history-shorts", labelKey: "sec.history-shorts", descKey: "sec.history-shorts.desc" },
+            {
+                id: "history-secondary",
+                labelKey: "sec.history-secondary",
+                descKey: "sec.history-secondary.desc",
+            },
+        ],
     },
     {
         id: "watch-page",
