@@ -2,10 +2,13 @@ import { registerFeature } from "../registry";
 import { registerNextFeature } from "../next";
 import { gridStylingFeature } from "./grid-styling";
 import { autoSyncBadgeFeature } from "./auto-sync-badge";
+import { hypeBadgeFeature } from "./hype-badge";
 import { dimWatchedFeature } from "./dim-watched";
 import { previewDelayFeature } from "./preview-delay";
 import { textShortenFeature } from "./text-shorten";
+import { streamedFeature } from "./streamed";
 import { metaSplitFeature } from "./meta-split";
+import { metaChannelLinkFeature } from "./meta-channel-link";
 import { hideElementsFeature } from "./hide-elements";
 import { adsHideFeature } from "./ads-hide";
 import { mastheadCssFeature } from "./masthead-css";
@@ -29,11 +32,14 @@ import { watchPageFeature } from "./watch-page";
 export function registerAllFeatures(): void {
     registerFeature(gridStylingFeature);
     registerFeature(autoSyncBadgeFeature);
+    registerFeature(hypeBadgeFeature);
     registerFeature(dimWatchedFeature);
     registerFeature(previewDelayFeature);
     registerFeature(textShortenFeature);
+    registerFeature(streamedFeature);
     // * meta-split MUST run after text-shorten (marker-fallback anchor — see meta-split.ts).
     registerFeature(metaSplitFeature);
+    registerFeature(metaChannelLinkFeature);
     registerFeature(hideElementsFeature);
     registerFeature(adsHideFeature);
     registerFeature(mastheadCssFeature);

@@ -6,7 +6,10 @@ import { allFieldEntries, allSections, getAtPath } from "../catalog-utils";
 import { dimWatchedFeature } from "../../../core/features/dim-watched";
 import { previewDelayFeature } from "../../../core/features/preview-delay";
 import { autoSyncBadgeFeature } from "../../../core/features/auto-sync-badge";
+import { hypeBadgeFeature } from "../../../core/features/hype-badge";
+import { streamedFeature } from "../../../core/features/streamed";
 import { hideElementsFeature } from "../../../core/features/hide-elements";
+import { metaChannelLinkFeature } from "../../../core/features/meta-channel-link";
 
 /**
  * Zone hierarchy contract (design-contracts.md).
@@ -60,7 +63,15 @@ describe("video-item zone hierarchy", () => {
     });
 
     it("maps each area-gated feature to a shipped zone leaf", () => {
-        const features = [dimWatchedFeature, previewDelayFeature, autoSyncBadgeFeature, hideElementsFeature];
+        const features = [
+            dimWatchedFeature,
+            previewDelayFeature,
+            autoSyncBadgeFeature,
+            hypeBadgeFeature,
+            streamedFeature,
+            hideElementsFeature,
+            metaChannelLinkFeature,
+        ];
         for (const feature of features) {
             expect(feature.areaKey, feature.id).toBeDefined();
             expect(feature.areaKey!.startsWith("zones."), feature.id).toBe(true);
@@ -68,11 +79,15 @@ describe("video-item zone hierarchy", () => {
         }
     });
 
-    it("keeps the badge zone's mode control", () => {
+    it("keeps the badge zone's two mode controls together", () => {
         const fields = CATALOG["video-item"].find((section) => section.id === "badges")!.fields;
-        expect(fields.map((field) => field.path)).toEqual(["autoSyncBadge.mode"]);
+        expect(fields.map((field) => field.path)).toEqual(["autoSyncBadge.mode", "hypeBadge.mode"]);
         for (const field of fields) {
             expect(field.kind, field.path).toBe("select");
         }
+    });
+
+    it("treats streamed as a behavior-only feature (no settings slice)", () => {
+        expect(streamedFeature.settingsPath).toBeUndefined();
     });
 });
