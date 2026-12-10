@@ -991,10 +991,12 @@ function overlayCss(s: ScrollToastSettings): string[] {
         `.yt-tweaks-scroll-toast-btn[data-dir="bottom"] { margin-top: auto; transform: translateY(6px); }`,
         `.yt-tweaks-scroll-toast-btn[data-visible="true"], .yt-tweaks-scroll-toast-btn:focus-visible { opacity: 1; transform: translateY(0); pointer-events: auto; }`,
         `.yt-tweaks-scroll-toast-btn[data-visible="true"]:hover, .yt-tweaks-scroll-toast-btn[data-visible="true"]:focus-visible { background: #3f3f3f; }`,
+        `.yt-tweaks-scroll-toast-btn[data-visible="true"]:active { background: #4a4a4a; }`,
         // * `surface:off` removes the fill entirely; the overrides also neutralise the base
-        //   hover shade. Label/SVG shadows keep the bare icon+text legible on bright content.
+        //   hover/active shade. Label/SVG shadows keep the bare icon+text legible on bright content.
         `.yt-tweaks-scroll-toast[data-surface="off"] .yt-tweaks-scroll-toast-btn { background: transparent; }`,
         `.yt-tweaks-scroll-toast[data-surface="off"] .yt-tweaks-scroll-toast-btn[data-visible="true"]:hover, .yt-tweaks-scroll-toast[data-surface="off"] .yt-tweaks-scroll-toast-btn[data-visible="true"]:focus-visible { background: transparent; }`,
+        `.yt-tweaks-scroll-toast[data-surface="off"] .yt-tweaks-scroll-toast-btn[data-visible="true"]:active { background: transparent; }`,
         `.yt-tweaks-scroll-toast[data-surface="off"] .yt-tweaks-scroll-toast-label { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }`,
         `.yt-tweaks-scroll-toast[data-surface="off"] .yt-tweaks-scroll-toast-btn svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)); }`,
         `.yt-tweaks-scroll-toast-btn:focus-visible { outline: 2px solid #f1f1f1; outline-offset: 2px; }`,
@@ -1005,6 +1007,10 @@ function overlayCss(s: ScrollToastSettings): string[] {
         `.yt-tweaks-scroll-toast[data-style="icon"] .yt-tweaks-scroll-toast-btn { width: calc(var(--st-size) * 1.25); height: calc(var(--st-size) * 1.25); padding: 0; border-radius: 50%; }`,
         `.yt-tweaks-scroll-toast[data-style="icon"] .yt-tweaks-scroll-toast-btn svg { width: calc(var(--st-size) * 0.625); height: calc(var(--st-size) * 0.625); }`,
         `@media (prefers-reduced-motion: reduce) { .yt-tweaks-scroll-toast-btn { transition: none; } }`,
+        // * Coarse pointers: a finger-sized hit ring around the (unchanged) chip box. The ring
+        //   inherits the button's pointer-events, so a hidden chip keeps zero hit area; it paints
+        //   nothing and coexists with the optional tolerance ring (`::before`).
+        `@media (pointer: coarse) { .yt-tweaks-scroll-toast-btn { position: relative; touch-action: manipulation; } .yt-tweaks-scroll-toast-btn::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; } }`,
     ];
     if (tolerancePx <= 0) return rules;
     // * The hit ring stays paint-free: the chip is borderless and its gradient shadow is
@@ -1039,6 +1045,7 @@ export function toastColorCss(mode: ChipColorMode, hex: string): string[] {
     return [
         `.yt-tweaks-scroll-toast-btn { background-color:${bg}; color:${text}; }`,
         `.yt-tweaks-scroll-toast-btn[data-visible="true"]:hover, .yt-tweaks-scroll-toast-btn[data-visible="true"]:focus-visible { background-color:color-mix(in srgb, ${bg} 82%, ${hoverMix}); }`,
+        `.yt-tweaks-scroll-toast-btn[data-visible="true"]:active { background-color:color-mix(in srgb, ${bg} 70%, ${hoverMix}); }`,
     ];
 }
 

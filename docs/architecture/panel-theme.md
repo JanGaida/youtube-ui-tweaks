@@ -95,10 +95,15 @@ flowchart TB
   its post-drop order: the dragged card stays at 40 % opacity in its prospective slot and a
   full-row clone (`translate3d`, `pointer-events: none`, `inert`) follows the pointer; the
   clone inherits the panel tokens because `.yt-tweaks-drag-ghost` is part of the token block
-  (see [segmented-control.md](segmented-control.md)). The grip and the eight resize handles
-  widen their hit area with an inset pseudo-element on coarse pointers without changing their
-  visible geometry (see [segmented-control.md](segmented-control.md)).
-- **Section chips** — YouTube-native: 32 px tall, 8 px radius, `0 12px` padding,
+  (see [segmented-control.md](segmented-control.md)). Coarse pointers widen hit areas without
+  changing the visible geometry: the grip reaches 48 px, the resize corners 44 px (edges
+  outward only), and isolated 24–40 px controls (header chips, back/next, track arrows,
+  utility rows, slider, stepper cells, switch, reset) reach ≥ 44 px. Dense section chips stay
+  32 px and segmented pills stay 40 px; the slider thumb grows to 20 px on coarse pointers
+  and the visible control geometry is otherwise unchanged (see
+  [segmented-control.md](segmented-control.md), [stepper.md](stepper.md)).
+- **Section chips** — YouTube-native and unchanged on coarse pointers: 32 px tall, 8 px
+  radius, `0 12px` padding,
   no border, 14 px/500; `#272727` inactive with `#f1f1f1` text, `#cc0000`/white active,
   `#3f3f3f` hover and `#f1f1f1` focus. There is no sliding pill and no
   chip/arrow color transition.
@@ -201,7 +206,10 @@ flowchart TB
   `src/lib/core/__tests__/watch-chips.test.ts`, `e2e/tests/shell-navigation.spec.ts`
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-05 — three scene red levels (`.yt-tweaks-pv-hit` 18 %, `-hit-light` 26 %,
+Verified: 2026-12-10 — coarse-pointer touch targets re-verified against `src/lib/gui/panel.css`
+and `src/lib/gui/shell/shell.css` (grip 48 px, resize corners 44 px outward-only, critical
+isolated controls ≥ 44 px, slider thumb 20 px, dense chips 32 px / pills 40 px unchanged) and
+`e2e/tests/touch.spec.ts`; earlier 2026-12-05 — three scene red levels (`.yt-tweaks-pv-hit` 18 %, `-hit-light` 26 %,
 `-hit-signal` 32 % of brand 90 % + white 10 %) re-verified against
 `src/lib/gui/shell/shell.css`; `.yt-tweaks-pv-rest` at 35 %; `HistoryPv.svelte` keeps the signal
 red on the clock disc (r 42) with the 3×2 raster unmarked; `FeedChipsPv.svelte` drops the seventh
@@ -252,9 +260,11 @@ with accent-soft/accent-line on the current release; the About status card uses 
 elevated KPI hero band, `--yt-tweaks-ok`/`--yt-tweaks-text-3` signal dots, accent only as the
 header glyph, and no red surface; the drag preview is a fixed pointer-following
 full-row clone (`translate3d`, `pointer-events: none`, `inert`, radio group name stripped)
-while the dragged card stays at 40 % in its preview slot, and coarse pointers get inset
-pseudo-element hit areas on the grip and resize handles without visual change; the
-shell-navigation e2e suite asserts the card structure and its min-width behavior;
+while the dragged card stays at 40 % in its preview slot; 2026-12-10 — coarse pointers get
+inset pseudo-element hit areas on the grip (48 px), resize corners (44 px) and the isolated
+critical controls (≥ 44 px) without visual change, while section chips (32 px) and segmented
+pills (40 px) keep their size; the shell-navigation e2e suite asserts the card structure and
+its min-width behavior;
 2026-11-18 — ADR consolidation (links repointed, rules moved to design-contracts.md);
 2026-11-22 — the idle autosave glyph is the Material Symbols Outlined `save`, grey
 (`--yt-tweaks-text-3`) before the first write and `--yt-tweaks-ok` afterwards; 2026-12-05 —

@@ -15,7 +15,7 @@ flowchart TB
     Fixture --> FixturesDir[__fixtures__<br/>captured DOM<br/>gitignored - privacy]
   end
 
-  subgraph Playwright["Playwright E2E (Firefox)"]
+  subgraph Playwright["Playwright E2E (Firefox + Chromium touch)"]
     direction TB
     E2E[E2E Specs]
     E2E --> FixtureServer[Fixture Server<br/>http :4174]
@@ -99,6 +99,14 @@ answer before `SessionStore.init()` on Windows; the first window then misses its
 startup gap. Upstream: [microsoft/playwright#43413](https://github.com/microsoft/playwright/issues/43413)
 (closed as not planned). Remove the override once Playwright fixes the race.
 
+**Firefox pointer capabilities**: headless Firefox reports no primary pointer, so `(hover: none)`
+matches and the touch fallbacks run in specs that assert hover behavior (grid-menu resting opacity,
+scroll-toast hover band). The `firefox` project therefore sets `ui.primaryPointerCapabilities` /
+`ui.allPointerCapabilities` to `0x02 | 0x04` (fine pointer + hover-capable mouse) through
+`launchOptions.firefoxUserPrefs` ([microsoft/playwright#7769](https://github.com/microsoft/playwright/issues/7769)).
+The hover specs assert `matchMedia("(hover: hover)")` first; the `touch-chromium` project keeps the
+`(hover: none)` fallback coverage.
+
 ## README Screenshots (local, not CI)
 
 ```mermaid
@@ -151,6 +159,7 @@ flowchart LR
 | jsdom fixture | `npm run test` (skips when fixtures absent)            | captured DOM                                    | no      | yes                      |
 | Coverage      | `npm run test:coverage` (CI gate + release job)        | `src/**/*.ts` only (Svelte markup is E2E-owned) | no      | yes                      |
 | E2E           | `npm run test:e2e` (after build, local-only)           | hosted fixtures + route-served synthetic pages  | no      | no (fixtures gitignored) |
+| Touch E2E     | `npm run test:e2e -- --project=touch-chromium`         | Pixel 7 touch context + hosted fixtures         | no      | no (fixtures gitignored) |
 | Capture       | `npm run fixtures:capture` (TM menu = manual fallback) | live YouTube (real Firefox)                     | yes     | no                       |
 | Manual        | human in Tampermonkey                                  | live YouTube                                    | yes     | no                       |
 
@@ -253,6 +262,23 @@ v12 pixel parity is verified manually (see [segmented-control.md](segmented-cont
 observer → CSS contract and
 is intentionally not pixel-coupled to the shell.
 
+**Touch E2E**: the `touch-chromium` project (`playwright.config.ts`) runs only
+`e2e/tests/touch.spec.ts` with `devices["Pixel 7"]` (hasTouch, isMobile, pointer coarse) and
+real CDP touch gestures from `e2e/helpers/touch.ts` — tap, long-press, interpolated drag and
+swipe through Chromium's input pipeline, so `touch-action`, pointer capture, native scrolling
+and the compatibility click are exercised. The Firefox project ignores the touch spec and
+stays the functional regression target. Because the captured fixtures are desktop HTML without
+a viewport meta, the spec route-rewrites the fixture response with
+`width=device-width, initial-scale=1`; without it Chromium lays the page out at 980 px and the
+panel clamps to 950 px instead of the phone width. The suite pins coarse media, the ≥ 44 px
+critical targets and pseudo hit areas, segmented tap/swipe, the vertical touch fallback on a
+pill, stepper tap/long-press, grip reorder, label-scroll/no-reorder, header drag, corner
+resize plus the edge handles' outward-only coarse hit area, backdrop close, palette selection,
+toast undo, the masthead custom-button target plus the no-hover idle opacity, and tapping the
+scroll-toast chips through their coarse hit ring. It
+needs the local fixtures and a fresh `npm run build`; Chromium must be installed
+(`npx playwright install chromium`).
+
 **History headings E2E**: `e2e/tests/history-headings.spec.ts` fulfills `/feed/history` with a
 synthetic page whose day `#header` is a YouTube-like flex column. It drives the real panel
 (history → Überschriften → icon/divider/red) and a seeded-boot variant for both prod and dev
@@ -346,7 +372,8 @@ flowchart TB
 - Config: `playwright.config.ts`, `vitest.config.ts`, `tsconfig.json` (typecheck gate), `e2e/global-setup.ts`
 - Screenshot capture (README asset, local-only): `e2e/screenshots/playwright.config.ts`,
   `e2e/screenshots/capture.spec.ts`, `assets/screenshots/settings-start.png`
-- E2E helpers: `e2e/helpers/gm-polyfill.ts`, `e2e/helpers/userscript.ts`, `e2e/helpers/fixture-server.ts`
+- E2E helpers: `e2e/helpers/gm-polyfill.ts`, `e2e/helpers/userscript.ts`,
+  `e2e/helpers/fixture-server.ts`, `e2e/helpers/touch.ts` (CDP touch gestures)
 - Fixture harness (skip-if-absent): `src/lib/core/__tests__/fixture-harness.ts`
 - CI: `.github/workflows/ci.yml` (check / test:coverage / docs:check / format:check / build —
   no E2E)
@@ -361,6 +388,7 @@ flowchart TB
   `e2e/tests/panel-interaction.spec.ts`, `e2e/tests/panel-geometry.spec.ts`,
   `e2e/tests/stepper.spec.ts`, `e2e/tests/watch-secondary.spec.ts`,
   `e2e/tests/watch-secondary-tab-view.spec.ts`, `e2e/tests/grid-thumbnail-ratio.spec.ts`,
+  `e2e/tests/touch.spec.ts`,
   `e2e/tests/history-headings.spec.ts`, `e2e/tests/capture-prod-guard.spec.ts`,
   `src/lib/core/__tests__/grid-thumbnail-geometry.fixture.test.ts`,
   `src/lib/core/__tests__/capture-launcher.test.ts`
@@ -369,7 +397,17 @@ flowchart TB
   [ADR 0012 — structured logging](../adr/0012-structured-logging-and-correlation.md)
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-09 — unit coverage scope is TypeScript-only (`src/**/*.ts`; Svelte markup
+Verified: 2026-12-10 — Firefox project sets `ui.primaryPointerCapabilities` /
+`ui.allPointerCapabilities` (`0x02 | 0x04`) so headless Firefox reports a fine hover-capable
+pointer, and the menu-button/scroll-toast hover assertions run the desktop path while
+`touch-chromium` keeps the `(hover: none)` fallback coverage; earlier 2026-12-10 — touch E2E added: the `touch-chromium` Pixel 7 project runs
+`e2e/tests/touch.spec.ts` with real CDP tap/long-press/drag/swipe gestures
+(`e2e/helpers/touch.ts`), route-injects the missing fixture viewport meta, and covers coarse
+targets, segmented/chip touch scrolling, the vertical touch fallback, stepper repeat, grip
+reorder, panel drag/resize (incl. the edge handles' outward-only coarse target), palette, toast,
+the masthead custom-button coarse target with the no-hover idle opacity, and scroll-toast chip
+taps; the Firefox project stays the functional
+target and ignores the touch spec. Earlier 2026-12-09 — unit coverage scope is TypeScript-only (`src/**/*.ts`; Svelte markup
 is E2E-owned and leaves the denominator, same as `redirect-rules` ADR 0048);
 `vitest.config.ts` and ADR 0066 (amendment 2026-12-09) updated. Later 2026-12-09: the guide
 drawer spec now serves two page variants (`/watch`, `home`) against the measured live geometry

@@ -11,24 +11,24 @@ Built with **Svelte 5 (Runes) + TypeScript**, bundled by **Vite + vite-plugin-mo
 
 ## Stack & Tooling
 
-| Layer              | Tool                                                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| Framework          | Svelte 5 (Runes — `$state`, `$derived`, `$props`, `$effect`)                                                              |
-| Language           | TypeScript (strict via `@tsconfig/svelte`)                                                                                |
-| Bundler            | Vite 8                                                                                                                    |
-| Userscript wrapper | vite-plugin-monkey 8                                                                                                      |
-| Typecheck          | `svelte-check` + `tsc` (combined in `npm run check`; includes the test files via `tsconfig.json`)                         |
-| Docs gate          | `npm run docs:check` — `scripts/check-docs.mjs` (coverage, references, Verified footers)                                  |
-| Format             | Prettier (4-space, double-quote) — `npm run format` / `format:check`                                                      |
-| Test               | Vitest 4 (pure-logic `node` env + DOM/fixture `jsdom` env, 1460 tests in 103 files) — `npm run test`                      |
-| E2E                | Playwright (Firefox — Zielplatform) against hosted fixtures + live-YouTube capture task — `npm run test:e2e` (local-only) |
+| Layer              | Tool                                                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Framework          | Svelte 5 (Runes — `$state`, `$derived`, `$props`, `$effect`)                                                                                                 |
+| Language           | TypeScript (strict via `@tsconfig/svelte`)                                                                                                                   |
+| Bundler            | Vite 8                                                                                                                                                       |
+| Userscript wrapper | vite-plugin-monkey 8                                                                                                                                         |
+| Typecheck          | `svelte-check` + `tsc` (combined in `npm run check`; includes the test files via `tsconfig.json`)                                                            |
+| Docs gate          | `npm run docs:check` — `scripts/check-docs.mjs` (coverage, references, Verified footers)                                                                     |
+| Format             | Prettier (4-space, double-quote) — `npm run format` / `format:check`                                                                                         |
+| Test               | Vitest 4 (pure-logic `node` env + DOM/fixture `jsdom` env, 1747 tests in 120 files) — `npm run test`                                                         |
+| E2E                | Playwright (Firefox — Zielplatform; Chromium Pixel 7 fuer echte Touch-Gesten) gegen hosted Fixtures + Live-YouTube-Capture — `npm run test:e2e` (local-only) |
 
 ### Commands
 
 ```bash
 npm install        # install deps
 npm run check      # svelte-check + tsc — typecheck gate (must be green before commit; includes tests)
-npm test           # vitest run — pure-logic + jsdom fixture tests (1460 tests, 103 files)
+npm test           # vitest run — pure-logic + jsdom fixture tests (1747 tests, 120 files)
 npm run test:watch # vitest — watch mode (re-runs on change, never exits)
 npm run test:e2e   # playwright test — E2E against locally hosted fixtures (needs `npm run build`)
 npm run test:e2e:ui # playwright --ui — interactive E2E debugging (time-travel, watch mode)
@@ -301,13 +301,14 @@ Separate from GUI i18n. Requires verifying the actual YouTube UI strings in that
 
 ## Testing
 
-Two test layers via Vitest (103 test files, 1460 tests), plus a Playwright E2E layer, plus manual verification for the rest.
+Two test layers via Vitest (120 test files, 1747 tests), plus a Playwright E2E layer, plus manual verification for the rest.
 
 - **Pure-logic tests** (`node` env): `formatViewsNumber`, `detectPage`, CSS string builders, registry dispatch. No DOM.
 - **DOM/fixture tests** (`jsdom` env, per-file `// @vitest-environment jsdom`): run selectors and feature transforms against captured YouTube DOM snippets in `src/lib/core/__fixtures__/`. Guard selector regressions (YT DOM changes → test rot). Fixtures are **gitignored** (privacy — see [Fixture Capture](#fixture-capture-dev-only)), so these suites wrap themselves in `describe.skipIf(!fixtureExists(...))` (helper: `__tests__/fixture-harness.ts`) and skip green on a fresh clone.
 - **Typecheck includes tests**: `tsconfig.json` includes `src/**/*.ts` (the test files live under `src/`), so `npm run check` type-checks the test suite too.
 - **Autosave contract tests** (`jsdom` + `vi.useFakeTimers`): `src/lib/stores/__tests__/autosave.test.ts` (re-arm, gate at fire time, flush, session undo, multi-tab) and `src/lib/stores/__tests__/settings-store.test.ts` (trusted-read flag, persist/dirty, reset/import recovery, snapshot restore).
 - **E2E tests** (Playwright, Firefox — target platform): inject the built userscript + GM polyfill into a browser loading the hosted fixtures, then assert CSS injection, text-shorten re-run via MutationObserver, ads-hide CSS rules, anonymize, panel mount/interaction, and that autosave persists without closing the panel. Run via `npm run test:e2e` (needs `npm run build` first; local-only — CI has no fixtures). Config: `playwright.config.ts`. Tests: `e2e/tests/*.spec.ts` (one spec per surface/feature). Helpers: `e2e/helpers/`.
+- **Touch E2E** (Playwright, Chromium Pixel 7): the `touch-chromium` project runs only `e2e/tests/touch.spec.ts` with real CDP tap/long-press/drag/swipe gestures (`e2e/helpers/touch.ts`), route-injects the missing fixture viewport meta, and covers coarse ≥ 44 px targets, segmented/chip touch scrolling, the vertical touch fallback, stepper repeat, grip reorder, panel drag/resize, palette, toast, the masthead custom-button target/no-hover idle opacity, and scroll-toast chip taps. Run `npm run test:e2e -- --project=touch-chromium`. Firefox ignores the touch spec and stays the functional target.
 - **README screenshots**: `npm run screenshots` (own `e2e/screenshots/playwright.config.ts` + `e2e/screenshots/capture.spec.ts`, colocated) captures the settings start page in Chromium from a route-fulfilled synthetic home page with a seeded English GUI. Panel-only locator screenshot with transparent corners, no gitignored fixtures, no mobile capture, not part of CI.
 - **Manual**: observer firing, throttle/debounce timing, visual rendering/layout.
 
@@ -321,6 +322,7 @@ e2e/
 │   ├── gm-polyfill.ts     # GM_getValue/setValue/addStyle/registerMenuCommand/addValueChangeListener polyfill (addInitScript)
 │   ├── userscript.ts      # Loads dist/*.user.js, injects polyfill + userscript (polyfill via addInitScript,
 │   │                      #   userscript via evaluate after load — see file for the document-start rationale)
+│   ├── touch.ts           # CDP touch gestures (tap/long-press/drag/swipe) for the Chromium touch project
 │   └── fixture-server.ts  # node:http server wrapping __fixtures__/*.fixture.html as renderable docs
 │                          #   (single-sources FIXTURE_SERVER_PORT)
 ├── screenshots/           # README capture (own playwright.config.ts + capture.spec.ts; synthetic page, no fixtures)

@@ -151,14 +151,20 @@ flowchart LR
   viewport stays put. The mount reveal is instant; a later value change (keyboard, import,
   reset) animates. `chipRevealTarget` is the same pure helper the section-chip bar uses.
 - **The scrollbar is hidden** (`scrollbar-width: none`, `::-webkit-scrollbar` off); a
-  partially visible pill plus the arrow pair carry the affordance. Wheel, trackpad and touch
-  scrolling are native — the control never translates wheel events.
-- **Left-button drag pans the row.** `src/lib/gui/shell/pan-scroll.ts` arms a pan for mouse and pen
-  pointers (touch keeps the browser's native scrolling); after a 4 px threshold the track takes
-  pointer capture and follows the pointer 1:1, with snapping suspended and a `grabbing` cursor.
-  Pointer capture is deliberately taken _after_ the threshold, so a plain click still lands on
-  its pill; the click that follows a pan is swallowed once in the capture phase, so panning
-  never changes the selection. The same helper pans the section-chip track.
+  partially visible pill plus the arrow pair carry the affordance. Wheel and trackpad
+  scrolling are native; touch keeps the native horizontal swipe. A vertical-dominant touch
+  swipe that starts on a pill is forwarded to the panel content scroller by `pan-scroll.ts`,
+  because Chromium binds it to the nested track and never chains it; the non-passive fallback
+  also swallows the click that follows the scroll. The track edge contains horizontal
+  overscroll (`overscroll-behavior-x: contain`), so a swipe at the end cannot trigger a
+  browser back gesture. The control never translates wheel events.
+- **Left-button drag pans the row.** `src/lib/gui/shell/pan-scroll.ts` arms a pan for mouse
+  and pen pointers (touch stays native horizontally); after a 4 px threshold the track takes
+  pointer capture and follows the pointer 1:1, with snapping suspended and a `grabbing`
+  cursor. Pointer capture is deliberately taken _after_ the threshold, so a plain click still
+  lands on its pill; the click that follows a pan is swallowed once in the capture phase, so
+  panning never changes the selection. The same helper pans the section-chip track and owns
+  the vertical touch fallback.
 - **Role placement.** The scroll container owns `role="radiogroup"` (a radiogroup must not own
   `<button>`s); the arrows sit beside it inside the border and reference it with
   `aria-controls`. `chipRevealTarget` uses `scrollLeft` math only, so no DOM state is read
@@ -169,7 +175,9 @@ flowchart LR
   under 48 px), the overflow arrows and their end states, the reveal on open and on keyboard
   change, and that a left-button pan moves `scrollLeft` without changing the selection while
   the next plain click still selects; the wide-panel case asserts that no arrow pair is
-  rendered when the options fit.
+  rendered when the options fit. The Chromium touch suite (`e2e/tests/touch.spec.ts`) asserts
+  tap selection, the native horizontal swipe, the vertical fallback on a pill and ≥ 44 px
+  coarse targets.
 
 ## Layout and Styling
 
@@ -237,6 +245,7 @@ flowchart TB
     S10[Drag-row controls for guide groups and entries<br/>outside the draggable zone]
     S11[Decorative color swatches before chip color options]
     S12[Decorative option icons before labels (dim-watched curve) - label stays the text]
+    S13[Vertical-dominant touch swipe on a pill forwarded to the panel content scroll]
   end
   subgraph NotSupported["Deliberately not supported"]
     N1[Custom dropdown / popout / portal]
@@ -268,9 +277,11 @@ flowchart TB
   `src/lib/gui/model/__tests__/chip-swatch.test.ts`,
   `e2e/tests/panel-interaction.spec.ts`, `e2e/tests/shell-navigation.spec.ts`,
   `e2e/tests/field-descriptions.spec.ts`, `e2e/tests/chip-swatches.spec.ts`,
-  `e2e/tests/curve-icons.spec.ts`
+  `e2e/tests/curve-icons.spec.ts`, `e2e/tests/touch.spec.ts`
 
-Verified: 2026-11-28 — chip color fields re-checked against
+Verified: 2026-12-10 — touch hardening re-verified against
+`src/lib/gui/shell/pan-scroll.ts`, `src/lib/gui/panel.css`, `src/lib/gui/shell/shell.css` and
+`e2e/tests/touch.spec.ts`; earlier 2026-11-28 — chip color fields re-checked against
 `src/lib/gui/model/catalog.ts` (four slices + uniform → ten `swatchRole` fields;
 `e2e/tests/chip-swatches.spec.ts` expects eight controls); earlier verification 2026-11-17 —
 against `src/lib/gui/components/Segmented.svelte`,
@@ -295,8 +306,9 @@ proximity; the arrow pair exists only while `scrollWidth > clientWidth + 1`, pag
 `max(120, 0.8 × clientWidth)` and disables at 1 px ends; a left-button drag pans the track 1:1
 after a 4 px threshold with pointer capture taken post-threshold, snap suspended while dragging
 and a one-shot capture-phase click guard, so panning never selects — the shared
-`src/lib/gui/shell/pan-scroll.ts` helper (mouse/pen only, touch stays native) also drives the section-chip
-track; checked option reveals via
+`src/lib/gui/shell/pan-scroll.ts` helper (mouse/pen drag; touch keeps native horizontal
+scrolling and forwards a vertical-dominant swipe to the content scroller) also drives the
+section-chip track; checked option reveals via
 `chipRevealTarget` with an 8 px pad, instant on mount and animated afterwards; stacked
 `labelSuffix` / numeric suffix line; uniform 40 px option min-height so suffix and single-line controls match
 (the panel-interaction suite compares a suffix field against a plain field); no option subtitle

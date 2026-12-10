@@ -88,6 +88,8 @@ flowchart LR
   mounted and their z-index sits below the panel backdrop.
 - Touch/no-hover devices fall back to `always` for `hover` and to `scroll` for `combined`,
   so the feature never becomes permanently invisible.
+- Coarse pointers get a paint-free `::after` hit ring (32 px chip → 44 px) and a visible
+  `:active` press shade; it coexists with the opt-in tolerance ring (`::before`).
 
 ## Jump Targets
 
@@ -261,11 +263,14 @@ flowchart TB
 - Category card: `src/lib/gui/navigation/categories.ts`, `src/lib/gui/shell/previews/CustomPv.svelte`
 - Registry: `src/lib/core/registry.ts`, `src/lib/core/observer.ts`
 - Design rules: [design-contracts.md](design-contracts.md)
-- Tests: `src/lib/core/__tests__/scroll-toast.test.ts`, `e2e/tests/scroll-toast.spec.ts`
+- Tests: `src/lib/core/__tests__/scroll-toast.test.ts`, `e2e/tests/scroll-toast.spec.ts`,
+  `e2e/tests/touch.spec.ts` (chip tap + coarse hit ring)
 - Related docs: [feature-registry.md](feature-registry.md), [gui-navigation.md](gui-navigation.md),
   [field-model.md](field-model.md)
 
-Verified: 2026-12-01 — `onScroll` always schedules a coalesced `render` (the `>= 2 px` gate
+Verified: 2026-12-10 — touch hardening: a coarse-pointer `::after` hit ring grows the chip to
+44 px and `:active` gives press feedback (also in the color override); both coexist with the
+tolerance `::before` ring. Earlier: 2026-12-01 — `onScroll` always schedules a coalesced `render` (the `>= 2 px` gate
 now only selects the direction chip) and `onScrollEnd` re-renders on every scroll end, so the
 top chip hides immediately at `scrollY <= 2` independent of the timeout preset; e2e regression
 in `e2e/tests/scroll-toast.spec.ts`.

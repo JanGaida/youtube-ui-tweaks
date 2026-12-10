@@ -1,5 +1,6 @@
 import type { Feature } from "../feature.types";
 import type { PageCtx } from "../page";
+import type { Settings } from "../settings";
 import { hideMasthead, restoreMasthead } from "../masthead";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -9,6 +10,31 @@ import { hideMasthead, restoreMasthead } from "../masthead";
 //   left/right bars, the replacement home button (logoMode "custom-home") into its own bar, and
 //   hides the notification bell when empty. Applies globally (masthead is on every page).
 //   Idempotent via a hash over button positions + spacings + logo/home state.
+
+/** Class on every injected masthead button (CSS hook for hover/active/touch targets). */
+const MASTHEAD_BTN_CLASS = "yt-tweaks-masthead-btn";
+
+/**
+ * Builds the hover/active/coarse-pointer rules for the injected masthead buttons.
+ *
+ * * Hover stays a pointer-device affordance; touch gets a visible `:active` press and a
+ *   44 px hit ring (`::after`) without changing the 40 px visual box.
+ * * Gated exactly like `injectMastheadButtons`: the custom-button segment or the
+ *   replacement home button must be active.
+ *
+ * @param slice - The `styling.masthead` settings slice.
+ * @returns CSS rule strings (empty when no button can render).
+ */
+function mastheadButtonsCss(slice: unknown): string[] {
+    const m = slice as Settings["styling"]["masthead"];
+    const homeActive = m.leftEnabled && m.logoMode === "custom-home";
+    if (!m.buttonsEnabled && !homeActive) return [];
+    return [
+        `@media (hover: hover) { .${MASTHEAD_BTN_CLASS}:hover { background: rgba(255, 255, 255, 0.1); } }`,
+        `.${MASTHEAD_BTN_CLASS}:active { background: rgba(255, 255, 255, 0.2); }`,
+        `@media (pointer: coarse) { .${MASTHEAD_BTN_CLASS} { position: relative; touch-action: manipulation; } .${MASTHEAD_BTN_CLASS}::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; } }`,
+    ];
+}
 
 /**
  * Runs the masthead-buttons DOM pass (delegates to masthead.ts).
@@ -34,7 +60,7 @@ export const mastheadButtonsFeature: Feature = {
     id: "masthead-buttons",
     settingsPath: "styling.masthead",
     pages: {
-        "*": { run: mastheadButtonsRun, restore: restoreMasthead },
+        "*": { css: mastheadButtonsCss, run: mastheadButtonsRun, restore: restoreMasthead },
     },
     liveApplyKeys: [
         "styling.masthead.buttonsEnabled",

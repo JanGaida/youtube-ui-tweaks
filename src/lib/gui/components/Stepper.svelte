@@ -197,21 +197,31 @@
 
     // * Long-press acceleration: first step immediately, then after HOLD_DELAY auto-repeat
     //   with growing increments (ACCEL). Pointer-events drive start/stop; stops on
-    //   pointerup/leave/cancel. Active stop-fns are tracked component-side so an unmount
-    //   mid-press (category switch / panel close) tears the repeat chain down — otherwise
-    //   the detached timer chain would keep calling stepBy forever.
+    //   pointerup/leave/cancel. Touch/pen capture the pointer so the chain survives a small
+    //   finger drift instead of dying on pointerleave. Active stop-fns are tracked
+    //   component-side so an unmount mid-press (category switch / panel close) tears the
+    //   repeat chain down — otherwise the detached timer chain would keep calling stepBy
+    //   forever.
     const ACCEL = [1, 1, 1, 2, 2, 3, 5, 8, 12];
     const HOLD_DELAY = 450; // ms until auto-repeat begins
     const HOLD_RATE = 70; // ms between repeats
+    const SUPPRESS_RESET_MS = 500; // compatibility click may arrive well after pointerup
     const activeStops = new Set<() => void>();
 
     /* * Two activation paths, one step: pointerdown steps immediately (long-press chain),
          while keyboard activation arrives as a plain click. The pointer path therefore
          suppresses the compatibility click that follows the same press. The flag is per
-         button and cleared one task after the pointer stops, so a later keyboard click
-         still steps exactly once. */
+         button and cleared by the suppressed click or after SUPPRESS_RESET_MS, so a later
+         keyboard click still steps exactly once. */
     const suppressedClicks = new WeakSet<HTMLButtonElement>();
     const suppressionTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+
+    function clearSuppressionNow(btn: HTMLButtonElement): void {
+        const pending = suppressionTimers.get(btn);
+        if (pending) clearTimeout(pending);
+        suppressionTimers.delete(btn);
+        suppressedClicks.delete(btn);
+    }
 
     function clearSuppressionSoon(btn: HTMLButtonElement): void {
         const pending = suppressionTimers.get(btn);
@@ -221,7 +231,7 @@
             setTimeout(() => {
                 suppressionTimers.delete(btn);
                 suppressedClicks.delete(btn);
-            }, 0),
+            }, SUPPRESS_RESET_MS),
         );
     }
 
@@ -240,10 +250,16 @@
     function onStepClick(e: MouseEvent): void {
         const btn = e.currentTarget as HTMLButtonElement;
         if (suppressedClicks.has(btn)) {
-            suppressedClicks.delete(btn);
+            clearSuppressionNow(btn);
             return;
         }
         pressStep(Number(btn.dataset.dir));
+    }
+
+    /** Keyboard activation must never be swallowed by a recent pointer press. */
+    function onStepKeydown(e: KeyboardEvent): void {
+        if (e.key !== "Enter" && e.key !== " " && e.key !== "Spacebar") return;
+        clearSuppressionNow(e.currentTarget as HTMLButtonElement);
     }
 
     function onStepPointerDown(e: PointerEvent): void {
@@ -251,6 +267,10 @@
         e.preventDefault();
         const btn = e.currentTarget as HTMLButtonElement;
         const dir = Number(btn.dataset.dir);
+        const capturesPointer = e.pointerType === "touch" || e.pointerType === "pen";
+        // * Drop any timer from a previous press before arming this one — it must not clear
+        //   the new suppression flag mid-press.
+        clearSuppressionNow(btn);
         suppressedClicks.add(btn);
         let count = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -274,10 +294,20 @@
             btn.removeEventListener("pointerup", stop);
             btn.removeEventListener("pointerleave", stop);
             btn.removeEventListener("pointercancel", stop);
+            btn.removeEventListener("lostpointercapture", stop);
+            window.removeEventListener("blur", stop);
             activeStops.delete(stop);
             clearSuppressionSoon(btn);
         };
         activeStops.add(stop);
+
+        if (capturesPointer) {
+            try {
+                btn.setPointerCapture(e.pointerId);
+            } catch {
+                /* * Synthetic pointer events carry no capturable pointer. */
+            }
+        }
 
         pressStep(dir); // immediate single step
         timer = setTimeout(() => {
@@ -286,8 +316,10 @@
             tick();
         }, HOLD_DELAY);
         btn.addEventListener("pointerup", stop);
-        btn.addEventListener("pointerleave", stop);
+        if (!capturesPointer) btn.addEventListener("pointerleave", stop);
         btn.addEventListener("pointercancel", stop);
+        btn.addEventListener("lostpointercapture", stop);
+        window.addEventListener("blur", stop);
     }
 </script>
 
@@ -300,6 +332,7 @@
         aria-label={t("field.stepDecrement")}
         onpointerdown={onStepPointerDown}
         onclick={onStepClick}
+        onkeydown={onStepKeydown}
         ><Icon path={MATERIAL_ICONS.remove} viewBox={MATERIAL_ICON_VIEWBOX} size={18} filled /></button
     >
     <label class="yt-tweaks-stepper-val">
@@ -342,6 +375,7 @@
         aria-label={t("field.stepIncrement")}
         onpointerdown={onStepPointerDown}
         onclick={onStepClick}
+        onkeydown={onStepKeydown}
         ><Icon path={MATERIAL_ICONS.add} viewBox={MATERIAL_ICON_VIEWBOX} size={18} filled /></button
     >
 </div>

@@ -477,6 +477,11 @@
     gap: 12px;
     min-width: 0;
     overflow-x: auto;
+    /* * `clip` (not `hidden`) plus the pan-scroll vertical fallback keep vertical swipes on a
+         chip scrolling the panel content. Horizontal touch stays native; the x containment
+         keeps the track edge from chaining into a browser back-swipe. */
+    overflow-y: clip;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
     -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
     mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
@@ -1520,6 +1525,7 @@
     min-width: 0;
     padding: 8px 10px;
     cursor: grab;
+    -webkit-user-select: none;
     user-select: none;
 }
 
@@ -1586,6 +1592,9 @@
     color: var(--yt-tweaks-text-3);
     cursor: grab;
     touch-action: none;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 /* * Touch target: the 24 px grip keeps its layout box, the pseudo-element widens the
@@ -1604,10 +1613,34 @@
     cursor: grabbing;
 }
 
-/* * Coarse pointers need a wider grip target; the glyph and the label column stay put. */
+/* * Coarse pointers need a wider grip target; the glyph and the label column stay put.
+     The 24 px box plus the 12 px inset yields the 48 px finger target. */
 @media (pointer: coarse) {
     .yt-tweaks-dnd-handle::after {
-        inset: -10px;
+        inset: -12px;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Coarse pointer touch targets
+   ─────────────────────────────────────────────────────────────────────
+   * Isolated shell controls grow to >= 44 px on touch. Dense section chips stay 32 px
+     (YouTube parity); only their arrow pair grows so the chip row remains scrollable.
+   * Placed before the container queries so narrow-panel overrides still win. */
+@media (pointer: coarse) {
+    .yt-tweaks-cat-back,
+    .yt-tweaks-secarrow,
+    .yt-tweaks-info-iconbtn {
+        width: 44px;
+        height: 44px;
+    }
+
+    .yt-tweaks-nextcat {
+        min-height: 44px;
+    }
+
+    .yt-tweaks-cl-head {
+        min-height: 44px;
     }
 }
 

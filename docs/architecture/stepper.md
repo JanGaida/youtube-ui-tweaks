@@ -103,10 +103,17 @@ sequenceDiagram
   (secondary-column width) keep `+` active and clamp only at the lower bound.
 - Pointer-down on `−`/`+` steps immediately and then auto-repeats after 450 ms with growing
   increments; the repeat chain is torn down on unmount, so a category switch or panel close
-  cannot leave a detached timer running.
+  cannot leave a detached timer running. Touch and pen capture the pointer, so a small finger
+  drift does not kill the chain; `pointerleave` only stops mouse/pen, touch/pen end on
+  pointerup/pointercancel/lostpointercapture, and window blur tears the chain down.
 - `−`/`+` are ordinary buttons: keyboard Enter/Space arrives as a click and steps exactly once.
   The pointer path steps on pointerdown and suppresses the compatibility click that follows the
-  same press, so no activation path can double-step.
+  same press; the guard survives the delayed touch click (cleared by the click or after 500 ms)
+  and is cleared on Enter/Space keydown, so no activation path can double-step.
+- Coarse pointers widen the `−`/`+` hit box to 44 px through a pseudo-element while the cells
+  stay 40 px, preserving the shared 48 px control height. The `touch-action: manipulation`
+  rule removes the double-tap zoom delay. `e2e/tests/touch.spec.ts` pins tap = exactly one step,
+  long-press = multiple steps and the suppressed click on Chromium touch.
 
 ## Unit Resolution and Notation
 
@@ -185,12 +192,18 @@ flowchart TB
   `src/lib/gui/model/__tests__/stepper-math.test.ts`,
   `src/lib/gui/model/__tests__/catalog.test.ts`, `src/lib/core/__tests__/settings.test.ts`,
   `src/lib/stores/__tests__/settings-store.test.ts`, `e2e/tests/stepper.spec.ts`,
-  `e2e/tests/watch-secondary.spec.ts`, `e2e/tests/panel-interaction.spec.ts`
+  `e2e/tests/watch-secondary.spec.ts`, `e2e/tests/panel-interaction.spec.ts`,
+  `e2e/tests/touch.spec.ts`
 - Design rules: [design-contracts.md](design-contracts.md)
 - Related docs: [segmented-control.md](segmented-control.md), [field-model.md](field-model.md),
   [panel-theme.md](panel-theme.md)
 
-Verified: 2026-11-29 — against `src/lib/gui/components/Stepper.svelte`,
+Verified: 2026-12-10 — touch hardening re-verified against
+`src/lib/gui/components/Stepper.svelte`, `src/lib/gui/panel.css` and
+`e2e/tests/touch.spec.ts` (touch/pen pointer capture, up/cancel/lostpointercapture and
+window-blur teardown, 500 ms compatibility-click guard cleared by the click or Enter/Space
+keydown, 44 px coarse pseudo hit area with unchanged 40 px cells); earlier 2026-11-29 —
+against `src/lib/gui/components/Stepper.svelte`,
 `src/lib/gui/components/FieldRenderer.svelte`, `src/lib/gui/components/Field.svelte`,
 `src/lib/gui/tabs/MenubarTab.svelte`, `src/lib/gui/model/stepper-units.ts`,
 `src/lib/gui/model/stepper-math.ts`, `src/lib/gui/model/catalog.ts`,
@@ -218,4 +231,7 @@ storage-unit field (px/rem/vw, 1–96, bounded range applies numerically in the 
 compatibility click after a pointer press, so every activation path steps exactly once;
 2026-11-29 — a storage-unit switch clamps the converted number into the active unit's
 `[min,max]` before writing (e.g. `96vw → px` stays within the custom-height bound); the pure
-clamp lives in `stepper-math.ts` and is unit-tested.
+clamp lives in `stepper-math.ts` and is unit-tested. 2026-12-10 — touch long-press is robust
+across finger drift (capture) and the delayed compatibility click can no longer double-step;
+the coarse hit box is 44 px without changing the 48 px row geometry, so the stepper/segmented
+height parity stays green; pinned by the Chromium touch suite.
