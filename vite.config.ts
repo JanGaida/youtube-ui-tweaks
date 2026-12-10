@@ -83,7 +83,7 @@ export default defineConfig({
                 namespace: "https://github.com/JanGaida/youtube-ui-tweaks",
                 author: "Jan Gaida",
                 license: "GPL-3.0",
-                version: "1.4.1", // x-release-please-version
+                version: "1.5.0", // x-release-please-version
                 icon: "https://cdn.jsdelivr.net/gh/JanGaida/youtube-ui-tweaks@main/src/assets/icon.svg",
                 match: ["https://www.youtube.com/*"],
                 // * Dev-only fixture capture needs GM_xmlhttpRequest to reach the local ingest
