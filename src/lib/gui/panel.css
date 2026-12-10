@@ -233,12 +233,45 @@
 }
 
 /* * Coarse pointers get a larger touch target than the 6 px edge strip; the visible
-     handle geometry (focus ring, cursor) stays unchanged. */
+     handle geometry (focus ring, cursor) stays unchanged. Edge targets expand OUTWARD
+     only so the content scroll area and the header actions keep their full surface. */
 @media (pointer: coarse) {
     .yt-tweaks-rh::after {
         content: "";
         position: absolute;
-        inset: -6px;
+        inset: 0;
+    }
+
+    .yt-tweaks-rh.n::after {
+        inset: -38px 0 0;
+    }
+
+    .yt-tweaks-rh.s::after {
+        inset: 0 0 -38px;
+    }
+
+    .yt-tweaks-rh.e::after {
+        inset: 0 -38px 0 0;
+    }
+
+    .yt-tweaks-rh.w::after {
+        inset: 0 0 0 -38px;
+    }
+
+    .yt-tweaks-rh.ne::after {
+        inset: -28px -28px 0 0;
+    }
+
+    .yt-tweaks-rh.nw::after {
+        inset: -28px 0 0 -28px;
+    }
+
+    .yt-tweaks-rh.se::after {
+        inset: 0 -28px -28px 0;
+    }
+
+    .yt-tweaks-rh.sw::after {
+        inset: 0 0 -28px -28px;
     }
 }
 
@@ -1027,7 +1060,11 @@
     min-width: 0;
     padding: 3px;
     overflow-x: auto;
-    overflow-y: hidden;
+    /* * `clip` keeps the track out of the vertical scroll-container chain. Chromium still
+         binds a vertical finger swipe to this nested horizontal scroller, so pan-scroll.ts
+         forwards it to the panel content; horizontal touch stays native. */
+    overflow-y: clip;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
     scroll-snap-type: x proximity;
     scroll-padding-inline: 3px;
@@ -1826,6 +1863,103 @@ button.yt-tweaks-stepper-unit:disabled {
 .yt-tweaks-palette-results::-webkit-scrollbar-thumb {
     border-radius: 4px;
     background: #3a3a3a;
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   MARK: Coarse pointer touch targets
+   ─────────────────────────────────────────────────────────────────────
+   * Touch devices get >= 44 px hit areas for isolated critical controls. Dense rows
+     (section chips 32 px, segmented pills 40 px) keep their YouTube-native geometry;
+     the stepper cells stay 40 px and widen only through a pseudo-element, so the shared
+     48 px control height is preserved.
+   * Placed before the container queries so the narrow-panel overrides still win. */
+@media (pointer: coarse) {
+    .yt-tweaks-header-actions {
+        gap: 2px;
+    }
+
+    .yt-tweaks-header-chip,
+    .yt-tweaks-iconbtn {
+        width: 44px;
+        height: 44px;
+    }
+
+    .yt-tweaks-segarrow {
+        width: 44px;
+        height: 44px;
+    }
+
+    .yt-tweaks-input {
+        height: 44px;
+    }
+
+    .yt-tweaks-slider-input {
+        height: 44px;
+    }
+
+    .yt-tweaks-slider-input::-webkit-slider-thumb {
+        width: 20px;
+        height: 20px;
+        margin-top: -8px;
+    }
+
+    .yt-tweaks-slider-input::-moz-range-thumb {
+        width: 20px;
+        height: 20px;
+    }
+
+    .yt-tweaks-statusbar {
+        flex-basis: 45px;
+    }
+
+    .yt-tweaks-statusbar .yt-tweaks-util-row {
+        min-height: 44px;
+    }
+
+    .yt-tweaks-btn--sm {
+        min-height: 44px;
+    }
+
+    .yt-tweaks-toast-action {
+        min-height: 44px;
+        padding: 0 8px;
+    }
+
+    /* * 40 px cells: the pseudo completes a 44 px target without changing the 48 px row. */
+    .yt-tweaks-step-btn,
+    button.yt-tweaks-stepper-unit {
+        position: relative;
+        touch-action: manipulation;
+    }
+
+    .yt-tweaks-step-btn::after,
+    button.yt-tweaks-stepper-unit::after {
+        content: "";
+        position: absolute;
+        inset: -2px;
+    }
+
+    /* * Isolated 24/26 px controls: vertical hit expansion without a layout change. */
+    .yt-tweaks-section-toggle,
+    .yt-tweaks-section-reset {
+        position: relative;
+    }
+
+    .yt-tweaks-section-toggle::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: -2px;
+        left: -2px;
+        height: 44px;
+        transform: translateY(-50%);
+    }
+
+    .yt-tweaks-section-reset::after {
+        content: "";
+        position: absolute;
+        inset: -9px 0;
+    }
 }
 
 /* ─────────────────────────────────────────────────────────────────────

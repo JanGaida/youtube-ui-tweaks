@@ -97,6 +97,14 @@ cannot emit an unusable width; `0` keeps meaning "emit no rule". When
 `hideSearchButton` removes the 64px search button, the input box gets 12px right padding
 (YouTube's 4px only fits next to the button) so the clear "x" stays inside the re-rounded cap.
 
+**Touch/no-hover**: the idle top-row opacity is a hover affordance and is neutralized by
+`@media (hover: none)` — otherwise a touch-only device could never satisfy
+`ytd-masthead:hover` and the header would stay dimmed forever. The injected custom buttons
+(`.yt-tweaks-masthead-btn`) keep their 40 px visual box but get a `::after` hit ring (44 px)
+and `touch-action: manipulation` on `(pointer: coarse)`; press feedback is `:active`, while
+`:hover` is emitted only under `(hover: hover)`. The hover listeners were removed from
+`src/lib/core/masthead.ts` — styling lives entirely in the aggregated feature stylesheet.
+
 ## Custom Button Bars
 
 ```mermaid
@@ -212,13 +220,16 @@ flowchart TB
   custom buttons use `DraggableRow.svelte` inside a `DragList.svelte`
   boundary)
 - Tests: `src/lib/core/__tests__/masthead-migration.test.ts` (settings migration),
-  `src/lib/core/__tests__/masthead-css.test.ts` (per-gate isolation + logo modes),
+  `src/lib/core/__tests__/masthead-css.test.ts` (per-gate isolation + logo modes + no-hover
+  opacity), `src/lib/core/__tests__/masthead-buttons.test.ts` (touch CSS hook gating),
   `src/lib/core/__tests__/masthead-logo.test.ts` (replacement home bar against the masthead
   fixture; skips when the gitignored fixture is absent)
 - Catalog: `src/lib/gui/model/catalog.ts` (masthead fields incl. `logoMode`)
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-07 — hamburger scope corrected: `styling.masthead.hideHamburger` no longer
+Verified: 2026-12-10 — touch hardening: idle opacity is neutralized on `(hover: none)`,
+custom buttons get a 44 px coarse hit ring, `:active` press feedback and CSS-only hover
+(`masthead.ts` hover listeners removed; `masthead-buttons.test.ts` added); earlier 2026-12-07 — hamburger scope corrected: `styling.masthead.hideHamburger` no longer
 exists (migrated to `guide.launcher` in `settings.ts`), the hide rule lives in
 `src/lib/core/guide/css.ts`, and the C4 diagram node describing a masthead hamburger was removed; the
 CSS split now lists only masthead-owned rules. Spacing/opacity leaves are clamped in

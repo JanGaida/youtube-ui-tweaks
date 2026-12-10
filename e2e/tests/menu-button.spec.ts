@@ -229,6 +229,9 @@ test.describe("menu button (synthetic fixture, native absolute layout)", () => {
         await open(page, HOME_FIXTURE, {
             styling: { menuButton: { visibility: "hover", reserveSpace: true } },
         });
+        // * Headless Firefox reports no pointer unless the project sets the pointer prefs; fail
+        //   loudly instead of silently asserting the no-hover fallback.
+        expect(await page.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(true);
         // * Park the cursor away from the card — the fixture starts at the top-left corner.
         await page.mouse.move(1000, 700);
         await expect.poll(async () => (await menuStyle(page))!.opacity).toBe("0");

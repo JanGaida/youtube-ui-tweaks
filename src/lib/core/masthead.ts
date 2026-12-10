@@ -221,16 +221,10 @@ function buildMastheadButton(def: ButtonDef, locale: string, buttonSpacing: stri
     const label = buttonLabel(def, locale);
     const anchor = document.createElement("a");
     anchor.href = def.href;
+    anchor.className = "yt-tweaks-masthead-btn";
     anchor.setAttribute("aria-label", label);
     anchor.setAttribute("title", label);
     anchor.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;color:#fff;text-decoration:none;cursor:pointer;margin-left:${buttonSpacing};flex-shrink:0;transition:background .12s;`;
-
-    anchor.addEventListener("mouseenter", () => {
-        anchor.style.background = "rgba(255,255,255,0.1)";
-    });
-    anchor.addEventListener("mouseleave", () => {
-        anchor.style.background = "transparent";
-    });
 
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");

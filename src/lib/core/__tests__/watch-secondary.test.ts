@@ -85,13 +85,16 @@ describe("watch-secondary feature", () => {
 
     /** Asserts the trailing item-limit block (continuation hide + injected button styles). */
     const expectLimitRules = (rules: string[]): void => {
-        expect(rules).toHaveLength(4);
+        expect(rules).toHaveLength(6);
         expect(rules[0]).toBe(LIMIT_HIDE_RULE);
         expect(rules[1]).toContain(".yt-tweaks-secondary-more {");
         expect(rules[1]).toContain("width: 100%");
         expect(rules[1]).toContain("--yt-spec-call-to-action");
         expect(rules[2]).toContain(".yt-tweaks-secondary-more:hover");
-        expect(rules[3]).toContain(".yt-tweaks-secondary-more[hidden]");
+        expect(rules[3]).toContain(".yt-tweaks-secondary-more:active");
+        expect(rules[4]).toContain(".yt-tweaks-secondary-more[hidden]");
+        expect(rules[5]).toContain("@media (pointer: coarse)");
+        expect(rules[5]).toContain("min-height: 44px");
     };
 
     it("hides the column for width 0 only in horizontal", () => {
@@ -344,8 +347,8 @@ describe("watch-secondary feature", () => {
         it("stacks the page and emits the tab host + item-limit rules", () => {
             const rules = css(slice(402, "px", true, "tabs"));
             expect(rules.slice(0, 3)).toEqual(singleColumnRules);
-            expectLimitRules(rules.slice(3, 7));
-            const tabRules = rules.slice(7);
+            expectLimitRules(rules.slice(3, 9));
+            const tabRules = rules.slice(9);
             expect(tabRules.length).toBeGreaterThanOrEqual(18);
             const text = tabRules.join("\n");
             expect(text).toContain(".yt-tweaks-watch-tabs {");
@@ -362,6 +365,9 @@ describe("watch-secondary feature", () => {
             expect(text).toContain("--yt-tweaks-tabs-rail-dir");
             expect(text).toContain("::after");
             expect(text).toContain("yt-tweaks-watch-extras");
+            expect(text).toContain("@media (pointer: coarse)");
+            expect(text).toContain("--yt-tweaks-tabs-rail: clamp(44px, 5vw, 64px)");
+            expect(text).toContain("touch-action: manipulation");
         });
 
         it("ignores the stored width (including 0) and the sidebar variable", () => {

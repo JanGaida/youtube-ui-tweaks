@@ -110,6 +110,10 @@ function mastheadCss(slice: unknown): string[] {
             rules.push(
                 `ytd-masthead #container { opacity: ${idle} !important; transition: ${transition} !important; }`,
                 `ytd-masthead:hover #container, ytd-masthead:focus-within #container { opacity: 1 !important; }`,
+                // * No-hover devices can never satisfy the :hover gate, so the idle dim would
+                //   persist forever. Keep the effect for pointer devices and neutralize it on
+                //   touch-only. The override sits after the base rule (same !important) so it wins.
+                `@media (hover: none) { ytd-masthead #container { opacity: 1 !important; } }`,
             );
         }
     }

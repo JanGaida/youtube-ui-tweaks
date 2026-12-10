@@ -291,7 +291,9 @@ storage). If the active tab disappears, the pass clamps to the nearest remaining
   so a generic YouTube button reset cannot hide or displace it. If the button is still
   stripped, a click in the reserved edge strip on the host itself switches via `clientX`
   and the rail width. There is no visible tab name, no dots and no status bar; a hover
-  tooltip and the rail's accessible name carry only the direction and target.
+  tooltip and the rail's accessible name carry only the direction and target. On coarse
+  pointers the reserved strip grows to `clamp(44px, 5vw, 64px)` and the rails get
+  `touch-action: manipulation`; the visual chevron chip is unchanged.
 - **Active watch tree:** the pass resolves the rendered, non-hidden `ytd-watch-flexy` and
   scopes comments, `#related`, chat, playlist and the host to it. YouTube keeps old watch
   trees in the DOM after SPA navigation; a global query could otherwise mount the host into
@@ -346,7 +348,8 @@ Mechanism (verified live 2026-11-22):
   YouTube's data, not from attributes. Therefore the native continuation is hidden and the
   feature injects exactly one `.yt-tweaks-secondary-more` button after the item section. Its
   full-width, bordered, CTA-colored style mirrors YouTube's own continuation control, so the
-  single visible button matches the native look.
+  single visible button matches the native look. On coarse pointers the button keeps that
+  look but grows to a 44 px finger height (`min-height`); `:active` provides press feedback.
 - Native continuations are hidden by a tag/position-agnostic sweep, not just one selector:
     - CSS hides both continuation component generations (`ytd-`/`yt-`), `#continuations`
       containers under or after `#related`, and every marked node.
@@ -724,7 +727,9 @@ the capture scene includes the spacer and the new attributes.
 - Related docs: [watch-page.md](watch-page.md), [field-model.md](field-model.md),
   [stepper.md](stepper.md), [testing.md](testing.md)
 
-Verified: 2026-12-07 — vertical playlist split: `applyPlaylistSplit()` moves a visible
+Verified: 2026-12-10 — touch hardening: the injected show-more button gets a 44 px coarse
+height plus `:active`, and the tab-view rails widen to `clamp(44px, 5vw, 64px)` with
+`touch-action: manipulation`. Earlier: 2026-12-07 — vertical playlist split: `applyPlaylistSplit()` moves a visible
 `ytd-playlist-panel-renderer` beside the metadata block (`#below` or the `#primary-inner`
 fallback), marks container/metadata/playlist with
 `data-yt-tweaks-secondary-split`, `data-yt-tweaks-secondary-split-meta` and

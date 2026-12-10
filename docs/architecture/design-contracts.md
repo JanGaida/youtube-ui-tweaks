@@ -61,14 +61,21 @@ flowchart LR
   `max(120, 0.8 × clientWidth)`. Owner: [segmented-control.md](segmented-control.md).
 - Option icons are decorative stroke glyphs before the label (`aria-hidden`); the visible label
   stays the option text. Owner: [segmented-control.md](segmented-control.md).
-- Drag rows are single-line cards; only the grip/label zone starts a drag; the handle is a
-  focusable button with ArrowUp/ArrowDown. Owner: [segmented-control.md](segmented-control.md),
-  [panel-theme.md](panel-theme.md).
+- Drag rows are single-line cards; mouse/pen drag from the grip/label zone, touch drags from
+  the grip only (48 px hit area); the handle is a focusable button with ArrowUp/ArrowDown.
+  Owner: [segmented-control.md](segmented-control.md), [panel-theme.md](panel-theme.md).
 - A drag preview stays local until drop; commit only through `onReorder`; the full-row ghost
   follows the pointer; reflow uses FLIP with midpoint hysteresis. Owner:
   [segmented-control.md](segmented-control.md).
-- Pan horizontal tracks only through `pan-scroll.ts` (mouse/pen, 4 px threshold); reorder with
-  pointer events for every input. Owner: [gui-navigation.md](gui-navigation.md).
+- Pan horizontal tracks only through `pan-scroll.ts`: mouse/pen drag 1:1 after a 4 px
+  threshold; touch keeps the native horizontal gesture, and a vertical-dominant touch swipe
+  on a track is forwarded to the panel content scroller (Chromium binds it to the nested
+  track). Reorder with pointer events for every input. Owner:
+  [gui-navigation.md](gui-navigation.md), [segmented-control.md](segmented-control.md).
+- Coarse pointers get ≥ 44 px hit areas on isolated critical controls (grip 48 px, header
+  chips, back/next, track arrows, utility rows, slider, stepper, switch, reset); dense
+  section chips (32 px) and segmented pills (40 px) keep their YouTube-native size. Owner:
+  [panel-theme.md](panel-theme.md), [gui-navigation.md](gui-navigation.md).
 
 ## Copy and terms
 
@@ -501,7 +508,8 @@ right:-10px`); position overrides are absolute top/bottom offsets with a host-qu
 - Docs index: [INDEX.md](INDEX.md)
 - Gate: `scripts/check-docs.mjs`
 
-Verified: 2026-12-07 — payload migrations are shared via `migrateStoredPayload()` on
+Verified: 2026-12-10 — page-side touch contract added (masthead no-hover opacity, coarse
+hit rings for masthead buttons/scroll chips, 44 px show-more height, wider tab rails); earlier 2026-12-07 — payload migrations are shared via `migrateStoredPayload()` on
 load/import/adopt; CSS-feeding numeric leaves (incl. the anonymize blur) are clamped at the
 boundary and leaf type conflicts fall back to the default. 2026-12-09 (later): the guide's top
 offset is one extension-owned band on the content scroller
@@ -650,3 +658,20 @@ the internal (untracked) preview-signal-contrast prototype. Pinned by
 `src/lib/gui/shell/previews/__tests__/previews.test.ts`. See [gui-navigation.md](gui-navigation.md).
 2026-12-09: the EN panel category labels use Title Case (`Video Card`, `Watch History`) so the
 README panel table and the in-panel names match; the DE canon is unchanged.
+2026-12-10: touch hardening — the segmented and chip tracks keep the native horizontal swipe
+but forward a vertical-dominant touch swipe to the panel content scroller (Chromium never
+chains it) and contain horizontal overscroll at their edges; isolated critical controls grow
+to ≥ 44 px hit areas on coarse pointers while
+section chips (32 px) and segmented pills (40 px) stay YouTube-native; the grip hit area is
+48 px; the stepper repeats through pointer capture and suppresses the delayed compatibility
+click. Pinned by `e2e/tests/touch.spec.ts` (Chromium Pixel touch) and
+`src/lib/gui/shell/__tests__/pan-scroll.test.ts`. See [gui-navigation.md](gui-navigation.md),
+[segmented-control.md](segmented-control.md), [stepper.md](stepper.md).
+2026-12-10 (page-side): injected YouTube-page controls follow the same touch contract —
+hover-only state must degrade on `(hover: none)`, and every injected control reaches a daumen-
+taugliches hit area without changing its visual box: masthead custom buttons 40 px box + 2 px
+coarse ring, scroll chips 32 px + 6 px ring, the watch show-more button 44 px coarse height,
+tab rails `clamp(44px, 5vw, 64px)`. Press feedback is `:active`; hover is emitted only for
+pointer devices. The masthead idle opacity is neutralized on `(hover: none)` so a touch-only
+device is never stuck dimmed. Pinned by `e2e/tests/touch.spec.ts`, `masthead-css.test.ts`,
+`masthead-buttons.test.ts`, `scroll-toast.test.ts`, `watch-secondary.test.ts`.

@@ -46,6 +46,9 @@ export default defineConfig({
     projects: [
         {
             name: "firefox",
+            // * The touch suite needs Chromium's real gesture pipeline (CDP touch events,
+            //   touch-action, native fling). Firefox stays the functional regression target.
+            testIgnore: /touch\.spec\.ts$/,
             use: {
                 ...devices["Desktop Firefox"],
                 // ! Upstream Playwright/Firefox teardown race (Windows): a window created before
@@ -57,7 +60,26 @@ export default defineConfig({
                 //   reliable workaround on stock builds; one extra browser launch (~1 s) per run.
                 //   Upstream: https://github.com/microsoft/playwright/issues/43413 (closed not planned).
                 // TODO: remove once Playwright fixes the Firefox startup/teardown race.
-                launchOptions: { ignoreDefaultArgs: ["-silent"] },
+                launchOptions: {
+                    ignoreDefaultArgs: ["-silent"],
+                    // ! Headless Firefox reports no primary pointer, so `(hover: none)` matches and
+                    //   the touch fallbacks run instead of the hover paths (grid menu resting
+                    //   opacity, scroll-toast hover band). 0x02 = fine pointer, 0x04 = hover-capable
+                    //   mouse. Upstream: https://github.com/microsoft/playwright/issues/7769
+                    firefoxUserPrefs: {
+                        "ui.primaryPointerCapabilities": 0x02 | 0x04,
+                        "ui.allPointerCapabilities": 0x02 | 0x04,
+                    },
+                },
+            },
+        },
+        {
+            // * Real touch gestures (tap/long-press/drag/swipe) through Chromium's CDP
+            //   pipeline. Pixel 7 provides hasTouch, isMobile and (pointer: coarse).
+            name: "touch-chromium",
+            testMatch: /touch\.spec\.ts$/,
+            use: {
+                ...devices["Pixel 7"],
             },
         },
     ],

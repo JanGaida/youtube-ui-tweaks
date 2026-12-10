@@ -342,7 +342,11 @@ flowchart LR
   `inset: 0; margin: auto` rule remains a CSS-only fallback.
 - The whole header is the move surface (buttons, links and inputs excluded). Pointer capture
   keeps the gesture alive outside the panel; `suppressClickUntil` swallows the click that
-  follows a gesture so it cannot close the backdrop or cancel a confirmation.
+  follows a gesture so it cannot close the backdrop or cancel a confirmation. Touch and pen
+  use the same pointer path; `touch-action: none` on the header and handles keeps the drag
+  native-free. On coarse pointers the resize corners get a 44 px outward-only hit area and
+  the edge strips expand outward, so neither the content scroll area nor the header actions
+  are covered; the move surface and the handles keep their visible geometry.
 - Eight handles (N/S/E/W/NE/NW/SE/SW) are focusable buttons: Arrow keys resize, Home/End
   contract/expand the controlled axes. The handles sit outside the 1 px border
   (`overflow: visible`); the header and status bar carry the corner radii.
@@ -410,10 +414,15 @@ sequenceDiagram
   when not scrollable, and use 1 px end thresholds. Arrow/Home/End move the roving tab stop to
   the focused chip without changing the active section; a missing active section falls back to
   the first chip.
-- The track also pans with the left mouse button (pen included) through the shared
-  `src/lib/gui/shell/pan-scroll.ts` helper: 4 px threshold, 1:1 `scrollLeft`, `is-scrollable` /
-  `is-dragging` cursors, and one swallowed click so a pan never activates a chip. Touch keeps
-  the browser's native scroll gesture.
+- The track also pans with the left mouse button (pen included) through the
+  shared `src/lib/gui/shell/pan-scroll.ts` helper: 4 px threshold, 1:1 `scrollLeft`,
+  `is-scrollable` / `is-dragging` cursors, and one swallowed click so a pan never activates a
+  chip. Touch keeps the native horizontal swipe; a vertical-dominant touch swipe that starts
+  on a chip is forwarded to the panel content scroller by the same helper (Chromium binds it
+  to the nested track and never chains it), and the following click is swallowed. The track
+  contains horizontal overscroll at its edges, so the end of the strip cannot trigger a
+  browser back gesture. The arrow pair grows to 44 px on coarse pointers; the chips stay
+  32 px.
 - The `is-scrolled` catbar border is driven by the same component. Chips and the spy take their
   section list from `visibleSections`; `guide-sidebar` applies `guideSectionIds(settings)`
   (fixed cards → `guide.entries.groups.order` → show-more), so both follow the rendered group
@@ -626,13 +635,17 @@ flowchart TB
   `e2e/tests/panel-interaction.spec.ts`, `e2e/tests/panel-geometry.spec.ts`,
   `e2e/tests/panel-navigation.spec.ts`, `e2e/tests/drag-rows.spec.ts`,
   `e2e/tests/field-descriptions.spec.ts`, `e2e/tests/start-cards-preview.spec.ts`,
-  `src/lib/gui/shell/previews/__tests__/previews.test.ts`,
+  `e2e/tests/touch.spec.ts`, `src/lib/gui/shell/previews/__tests__/previews.test.ts`,
   `src/lib/gui/shell/previews/__tests__/video-item-geometry.test.ts`,
   `src/lib/gui/shell/previews/__tests__/fit-scene.test.ts`
 - Decisions: [ADR 0016 — debounced autosave with session snapshot](../adr/0016-debounced-autosave-with-session-snapshot.md)
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-05 — three scene red levels (base 18 %, light 26 % for the watch-page player
+Verified: 2026-12-10 — touch hardening re-verified against `src/lib/gui/App.svelte`,
+`src/lib/gui/shell/pan-scroll.ts`, `src/lib/gui/panel.css`, `src/lib/gui/shell/shell.css` and
+`e2e/tests/touch.spec.ts` (grip-only touch reorder with a 48 px hit area, native horizontal
+swipes with a vertical touch fallback on the chip/segmented tracks, 44 px coarse targets,
+header/corner touch drag and resize); earlier 2026-12-05 — three scene red levels (base 18 %, light 26 % for the watch-page player
 and the ads removal field, signal 32 % of brand 90 % + white 10 % for the history clock disc and
 the active filter chip), the watch-page metadata and every other card on the base, with
 proportional glyph ink (7.7 %, one `--yt-tweaks-pv-ink`) re-verified against
@@ -688,7 +701,8 @@ stacked above the text at ≥ 568 px grid width and left of
 it below (single-column container query); all select-like fields segmented; static booleans are
 `bool` segments in the stacked field layout, and the guide drag rows are cards whose controls
 are the same visibility segments; rows reorder through the shared
-pointer path (mouse/pen anywhere in the grip+label zone, touch from the grip only), and the
+pointer path (mouse/pen anywhere in the grip+label zone, touch from the grip only with a 48 px
+coarse hit area), and the
 list is a `DragList` boundary that renders its post-drop order during the drag with a 40 % slot
 row and a full-row ghost whose radio group name is stripped;
 five per-segment masthead gates drive the menubar cards; px panel geometry in
@@ -704,8 +718,9 @@ the visible bottom-right grip (neutral 45° strokes, brighter on SE hover/focus)
 `container-type: inline-size`; deterministic scroll-spy with a `scrollend`-bound lock, an
 end-of-scroll rule and a single state owner; section chips are YouTube-native (32 px, 8 px
 radius, `0 12px` padding, 14 px/500, red active chip) with reveal-only track
-scrolling, left-button panning (mouse/pen; touch stays native) via `src/lib/gui/shell/pan-scroll.ts`,
-`max(120, 66 %)` arrow steps and a roving tab stop — no sliding
+scrolling, left-button panning (mouse/pen; touch keeps the native horizontal swipe and the
+helper forwards a vertical-dominant swipe to the content scroller) via
+`src/lib/gui/shell/pan-scroll.ts`, `max(120, 66 %)` arrow steps and a roving tab stop — no sliding
 pill; panel state surfaces are neutral white-alpha layers with a neutral panel-wide focus
 treatment and red reserved for action accents, and the navigation flash is `#272727` with a red
 2 px marker; no Select

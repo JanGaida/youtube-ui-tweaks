@@ -232,7 +232,10 @@ const ITEM_LIMIT_RULES = [
     `ytd-watch-flexy:not([is-single-column]) #related ytd-continuation-item-renderer, ytd-watch-flexy:not([is-single-column]) #related yt-continuation-item-renderer, ytd-watch-flexy:not([is-single-column]) #related #continuations, ytd-watch-flexy:not([is-single-column]) #related ~ ytd-continuation-item-renderer, ytd-watch-flexy:not([is-single-column]) #related ~ yt-continuation-item-renderer, ytd-watch-flexy:not([is-single-column]) #related ~ #continuations, [${NATIVE_MORE_ATTR}] { display: none !important; }`,
     `.yt-tweaks-secondary-more { display: block; width: 100%; box-sizing: border-box; margin: 12px 0 4px; padding: 8px 16px; border: 1px solid var(--yt-spec-10-percent-layer, rgba(128, 128, 128, 0.3)); border-radius: 18px; background: transparent; color: var(--yt-spec-call-to-action, #3ea6ff); font: 500 14px/20px "Roboto", "Arial", sans-serif; text-align: center; cursor: pointer; }`,
     `.yt-tweaks-secondary-more:hover { background: var(--yt-spec-badge-chip-background, rgba(128, 128, 128, 0.1)); }`,
+    `.yt-tweaks-secondary-more:active { background: var(--yt-spec-badge-chip-background, rgba(128, 128, 128, 0.16)); }`,
     `.yt-tweaks-secondary-more[hidden] { display: none !important; }`,
+    // * Touch: the full-width button keeps its look but reaches the 44 px finger height.
+    `@media (pointer: coarse) { .yt-tweaks-secondary-more { min-height: 44px; touch-action: manipulation; } }`,
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -298,6 +301,9 @@ const TAB_VIEW_RULES = [
     `.${TABS_EXTRAS_CLASS} { display: grid; gap: 16px; width: 100%; }`,
     `.${TABS_EXTRAS_CLASS}:empty { display: none; }`,
     `@media (prefers-reduced-motion: reduce) { .${TABS_TRACK_CLASS} { transition: none !important; } }`,
+    // * Touch: the side rails carry the only prev/next control, so widen the reserved strip
+    //   to a 44 px minimum and drop the double-tap zoom delay on the rails.
+    `@media (pointer: coarse) { .${TABS_HOST_CLASS} { --yt-tweaks-tabs-rail: clamp(44px, 5vw, 64px); } ${TABS_RAIL_SELECTOR} { touch-action: manipulation; } }`,
 ];
 
 /** Marker on the injected button (idempotency + restore). */

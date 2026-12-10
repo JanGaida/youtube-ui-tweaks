@@ -383,15 +383,18 @@ describe("scroll-toast colors", () => {
         expect(blue[0]).toContain("background-color:#0047b3");
         expect(blue[0]).toContain("color:#fff");
         expect(blue[1]).toContain("color-mix(in srgb, #0047b3 82%, #fff)");
+        expect(blue[2]).toContain(":active");
+        expect(blue[2]).toContain("color-mix(in srgb, #0047b3 70%, #fff)");
 
         const white = toastColorCss("white", "");
         expect(white[0]).toContain("background-color:#f1f1f1");
         expect(white[0]).toContain("color:#0f0f0f");
         expect(white[1]).toContain("color-mix(in srgb, #f1f1f1 82%, #000)");
+        expect(white[2]).toContain("color-mix(in srgb, #f1f1f1 70%, #000)");
     });
 
     it("accepts a valid custom hex and rejects an invalid one", () => {
-        expect(toastColorCss("custom", "#123456")).toHaveLength(2);
+        expect(toastColorCss("custom", "#123456")).toHaveLength(3);
         expect(toastColorCss("custom", "red")).toEqual([]);
     });
 
@@ -465,6 +468,21 @@ describe("scroll-toast stylesheet", () => {
         expect(off).toContain("--st-tol: 0px");
         expect(off).not.toContain(".yt-tweaks-scroll-toast-btn::before");
         expect(off).not.toContain("data-tol-hit");
+    });
+
+    it("adds a coarse-pointer hit ring and press feedback independently of the tolerance", () => {
+        const off = cssFor(settings({ tolerance: "off" }));
+        expect(off).toContain("@media (pointer: coarse)");
+        expect(off).toContain(
+            '.yt-tweaks-scroll-toast-btn::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; }',
+        );
+        expect(off).toContain("touch-action: manipulation");
+        expect(off).toContain('[data-visible="true"]:active { background: #4a4a4a; }');
+
+        const tolerance = cssFor(settings({ tolerance: "large" }));
+        // * Both rings coexist: tolerance `::before` and the coarse `::after`.
+        expect(tolerance).toContain(".yt-tweaks-scroll-toast-btn::before");
+        expect(tolerance).toContain(".yt-tweaks-scroll-toast-btn::after");
     });
 
     it("paints the chip with the opaque elevated surface and a wide spread gradient shadow (no border)", () => {

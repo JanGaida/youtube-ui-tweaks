@@ -1,15 +1,22 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// MARK: Pan scroll — left-button panning for horizontal panel strips
+// MARK: Pan scroll — horizontal strip panning + vertical touch fallback
 // ─────────────────────────────────────────────────────────────────────────────
-// * Shared by the segmented track and the section-chip track. Panning is a
-//   mouse/pen affordance: touch keeps the browser's native scroll gesture
-//   (inertia, fling, overscroll), so this module never touches touch pointers.
-// * The pointer is captured only after the threshold, so a plain click still reaches
-//   the chip/pill under the cursor. A pan swallows exactly one following click in the
-//   capture phase, so panning never changes a selection.
+// * Shared by the segmented track and the section-chip track. Mouse and pen drag the
+//   strip directly; touch keeps the browser's native horizontal scroll gesture.
+// * Native vertical scrolling is restored for gestures that start on a strip: Chromium
+//   binds the gesture to the nested horizontal scroller and never chains a vertical swipe
+//   to the panel content. A non-passive touch listener therefore drives the containing
+//   content scroller manually once the swipe is vertical-dominant; horizontal touches stay
+//   native.
+// * The pointer is captured only after the threshold, so a plain click still reaches the
+//   chip/pill under the cursor. A pan swallows exactly one following click in the capture
+//   phase, so panning never changes a selection.
 
 /** Movement in CSS px before a press turns into a pan. */
 export const PAN_THRESHOLD = 4;
+
+/** The scroll containers that own the panel's vertical scrolling. */
+const VERTICAL_SCROLL_SELECTOR = ".yt-tweaks-content, .yt-tweaks-palette-results";
 
 /** Options for {@link attachPanScroll}. */
 export interface PanScrollOptions {
@@ -27,7 +34,8 @@ export function isHorizontallyScrollable(el: HTMLElement): boolean {
 }
 
 /**
- * Attaches left-button panning to a horizontal scroll container.
+ * Attaches pointer panning to a horizontal scroll container and restores vertical touch
+ * scrolling for swipes that start on the strip.
  *
  * @param el      - The scroll container (its `scrollLeft` is driven directly).
  * @param options - Gates, threshold and a drag-state callback.
@@ -40,6 +48,15 @@ export function attachPanScroll(el: HTMLElement, options: PanScrollOptions = {})
     let pan: { pointerId: number; startX: number; startScroll: number; moved: boolean } | null = null;
     let suppressClick = false;
     let clickResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+    let touch: {
+        startX: number;
+        startY: number;
+        startScrollTop: number;
+        container: HTMLElement | null;
+        mode: "pending" | "vertical" | "horizontal";
+    } | null = null;
+    let touchScrolled = false;
 
     /** Arms a potential pan; nothing is captured yet so a click still lands on its target. */
     function onPointerDown(event: PointerEvent): void {
@@ -106,12 +123,80 @@ export function attachPanScroll(el: HTMLElement, options: PanScrollOptions = {})
         event.stopPropagation();
     }
 
+    /** Records the touch start and its nearest vertical scroll container. */
+    function onTouchStart(event: TouchEvent): void {
+        if (event.touches.length !== 1) {
+            touch = null;
+            return;
+        }
+        const point = event.touches[0];
+        const container = el.closest<HTMLElement>(VERTICAL_SCROLL_SELECTOR);
+        touch = {
+            startX: point.clientX,
+            startY: point.clientY,
+            startScrollTop: container?.scrollTop ?? 0,
+            container,
+            mode: "pending",
+        };
+    }
+
+    /**
+     * Drives the panel content for a vertical-dominant touch swipe.
+     *
+     * * Horizontal swipes stay native (`mode = "horizontal"`). Vertical swipes take over
+     *   from the stuck nested scroller, preventing the default and moving `scrollTop` 1:1.
+     */
+    function onTouchMove(event: TouchEvent): void {
+        const state = touch;
+        if (!state || !state.container || event.touches.length !== 1) return;
+        const point = event.touches[0];
+        const dx = point.clientX - state.startX;
+        const dy = point.clientY - state.startY;
+
+        if (state.mode === "pending") {
+            if (Math.abs(dy) > Math.abs(dx)) {
+                if (Math.abs(dy) < threshold) return;
+                state.mode = "vertical";
+            } else {
+                if (Math.abs(dx) < threshold) return;
+                state.mode = "horizontal";
+                return;
+            }
+        }
+        if (state.mode !== "vertical") return;
+
+        event.preventDefault();
+        touchScrolled = true;
+        state.container.scrollTo({
+            top: state.startScrollTop - dy,
+            behavior: "instant",
+        });
+    }
+
+    /** Clears the touch state and swallows the click that follows a fallback scroll. */
+    function endTouch(): void {
+        if (touchScrolled) {
+            suppressClick = true;
+            if (clickResetTimer) clearTimeout(clickResetTimer);
+            clickResetTimer = setTimeout(() => {
+                suppressClick = false;
+                clickResetTimer = null;
+            }, 500);
+        }
+        touchScrolled = false;
+        touch = null;
+    }
+
     el.addEventListener("pointerdown", onPointerDown);
     el.addEventListener("pointermove", onPointerMove);
     el.addEventListener("pointerup", endDrag);
     el.addEventListener("pointercancel", endDrag);
     el.addEventListener("lostpointercapture", endDrag);
     el.addEventListener("click", onClickCapture, true);
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", endTouch);
+    el.addEventListener("touchcancel", endTouch);
 
     return () => {
         if (clickResetTimer) clearTimeout(clickResetTimer);
@@ -121,5 +206,9 @@ export function attachPanScroll(el: HTMLElement, options: PanScrollOptions = {})
         el.removeEventListener("pointercancel", endDrag);
         el.removeEventListener("lostpointercapture", endDrag);
         el.removeEventListener("click", onClickCapture, true);
+        el.removeEventListener("touchstart", onTouchStart);
+        el.removeEventListener("touchmove", onTouchMove);
+        el.removeEventListener("touchend", endTouch);
+        el.removeEventListener("touchcancel", endTouch);
     };
 }

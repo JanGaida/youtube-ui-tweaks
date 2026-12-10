@@ -266,6 +266,9 @@ describeFixture("scroll toasts", () => {
         });
         await page.evaluate(() => window.scrollTo(0, 1000));
 
+        // * Headless Firefox reports no pointer unless the project sets the pointer prefs; fail
+        //   loudly instead of silently asserting the no-hover fallback.
+        expect(await page.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(true);
         await page.mouse.move(10, 40);
         await expect(page.locator(TOP)).toHaveAttribute("data-visible", "true");
         await page.mouse.move(VIEWPORT.width / 2, VIEWPORT.height / 2);
@@ -280,6 +283,7 @@ describeFixture("scroll toasts", () => {
         // * The top chip is available as soon as the page can scroll up; leave the page top first.
         await page.evaluate(() => window.scrollTo(0, 1000));
 
+        expect(await page.evaluate(() => matchMedia("(hover: hover)").matches)).toBe(true);
         await page.mouse.move(VIEWPORT.width - 10, 40);
         await expect(page.locator(TOP)).toHaveAttribute("data-visible", "true");
         await expect(page.locator(BOTTOM)).toHaveAttribute("data-visible", "false");

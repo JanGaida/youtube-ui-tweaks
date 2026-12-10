@@ -152,3 +152,18 @@ describe("masthead-css search sizing", () => {
         expect(shown).not.toContain(`padding-right: 12px !important`);
     });
 });
+
+describe("masthead-css touch", () => {
+    it("neutralizes the idle opacity on touch-only devices", () => {
+        const css = build({ toprowOpacityIdle: 50 });
+        expect(css).toContain(`@media (hover: none) { ytd-masthead #container { opacity: 1 !important; } }`);
+        // * The override must come after the dimmed base rule so equal !important wins.
+        expect(css.indexOf("@media (hover: none)")).toBeGreaterThan(css.indexOf("opacity: 0.5 !important"));
+    });
+
+    it("emits no opacity rules at the default 100", () => {
+        const css = build({ toprowOpacityIdle: 100 });
+        expect(css).not.toContain(`ytd-masthead #container { opacity:`);
+        expect(css).not.toContain(`@media (hover: none)`);
+    });
+});
