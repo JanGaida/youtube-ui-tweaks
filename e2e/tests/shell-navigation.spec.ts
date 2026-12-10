@@ -555,11 +555,13 @@ test.describe("v12 shell", () => {
         expect(overflow).toBeLessThanOrEqual(1);
     });
 
-    test("data surface previews and applies an import", async ({ page }) => {
+    test("data surface previews and applies a file import", async ({ page }) => {
         const copy = await openPanel(page);
         await page.locator(".yt-tweaks-status-link").first().click();
         await expect(page.locator(".yt-tweaks-surface-title")).toBeVisible();
 
+        // * The prototype opens in text mode; the file path stays reachable via the local switch.
+        await page.locator('[data-act="import-mode-file"]').click();
         await page.locator('input[type="file"]').setInputFiles({
             name: "settings.json",
             mimeType: "application/json",
@@ -567,12 +569,74 @@ test.describe("v12 shell", () => {
         });
         await expect(page.locator(".yt-tweaks-data-summary")).toBeVisible();
         await expect(page.locator(".yt-tweaks-data-summary")).toContainText(
-            filled(copy, "data.preview.valid", { n: 1 }),
+            filled(copy, "data.preview.validChip", { n: 1 }),
         );
+        await expect(page.locator(".yt-tweaks-data-preview-source")).toContainText("settings.json");
 
         await page.getByRole("button", { name: copy("data.import.confirm") }).click();
         await expect(page.locator(".yt-tweaks-data-success")).toBeVisible();
-        await expect(page.locator(".yt-tweaks-data-success")).toContainText(copyPattern(copy, "data.success"));
+        await expect(page.locator(".yt-tweaks-data-success .is-ok")).toContainText(
+            filled(copy, "data.success.appliedChip", { n: 1 }),
+        );
+        await expect(page.locator(".yt-tweaks-data-success .is-warn")).toHaveCount(0);
+    });
+
+    test("data surface previews and applies a pasted text import", async ({ page }) => {
+        const copy = await openPanel(page);
+        await page.locator(".yt-tweaks-status-link").first().click();
+        await expect(page.locator(".yt-tweaks-surface-title")).toBeVisible();
+        await expect(page.locator('[data-act="import-mode-text"] input')).toBeChecked();
+
+        await page.locator(".yt-tweaks-data-textarea").fill(JSON.stringify({ styling: { titleSize: "large" } }));
+        await page.locator('[data-act="import-check-text"]').click();
+        await expect(page.locator(".yt-tweaks-data-summary")).toContainText(
+            filled(copy, "data.preview.validChip", { n: 1 }),
+        );
+        await expect(page.locator(".yt-tweaks-data-preview-source")).toHaveText(copy("data.preview.source.text"));
+
+        await page.getByRole("button", { name: copy("data.import.confirm") }).click();
+        await expect(page.locator(".yt-tweaks-data-success .is-ok")).toContainText(
+            filled(copy, "data.success.appliedChip", { n: 1 }),
+        );
+    });
+
+    test("data surface rejects invalid pasted JSON and clears the error on mode switch", async ({ page }) => {
+        const copy = await openPanel(page);
+        await page.locator(".yt-tweaks-status-link").first().click();
+        await expect(page.locator(".yt-tweaks-surface-title")).toBeVisible();
+
+        await page.locator(".yt-tweaks-data-textarea").fill("{");
+        await page.locator('[data-act="import-check-text"]').click();
+        await expect(page.locator(".yt-tweaks-data")).toHaveAttribute("data-state", "error");
+        await expect(page.locator(".yt-tweaks-pill.is-error")).toContainText(copy("data.error.invalidJson"));
+
+        await page.locator('[data-act="import-mode-file"]').click();
+        await expect(page.locator(".yt-tweaks-data")).toHaveAttribute("data-state", "idle");
+        await expect(page.locator(".yt-tweaks-pill.is-error")).toHaveCount(0);
+    });
+
+    test("data surface downloads a backup and shows the chip without a file name", async ({ page }) => {
+        const copy = await openPanel(page);
+        await page.locator(".yt-tweaks-status-link").first().click();
+        await expect(page.locator(".yt-tweaks-surface-title")).toBeVisible();
+
+        const [download] = await Promise.all([
+            page.waitForEvent("download"),
+            page.locator('[data-act="export"]').click(),
+        ]);
+        expect(download.suggestedFilename()).toMatch(/^youtube-ui-tweaks-settings-v.+\.json$/);
+        await expect(page.locator(".yt-tweaks-data-export-status")).toContainText(copy("data.export.status"));
+        await expect(page.locator(".yt-tweaks-data-export-status")).not.toContainText("youtube-ui-tweaks-settings");
+    });
+
+    test("data surface does not overflow at the minimum panel width", async ({ page }) => {
+        await page.setViewportSize({ width: 352, height: 800 });
+        await openPanel(page);
+        await page.locator(".yt-tweaks-status-link").first().click();
+        await expect(page.locator(".yt-tweaks-data")).toBeVisible();
+
+        const overflow = await page.locator(".yt-tweaks-content").evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(1);
     });
 
     test("escape ladder: category → start → panel closed; data surface opens", async ({ page }) => {

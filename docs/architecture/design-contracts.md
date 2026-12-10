@@ -498,6 +498,23 @@ right:-10px`); position overrides are absolute top/bottom offsets with a host-qu
   search fallback; collab rows open the native avatar-stack menu. Owner:
   [meta-channel-link.md](meta-channel-link.md).
 
+## Data surface
+
+- The import mode (`file` / `text`) is local UI state, never a settings path; the surface
+  replicates the segmented markup but does not use `Segmented.svelte`, because that control
+  persists to the store. Owner: [gui-navigation.md](gui-navigation.md).
+- Import stays preview-first: parse, validate, merge defaults and explain ignored leaves
+  before `store.importJson` + `applySystemLayers`. Error copy is source-neutral (`Inhalt`),
+  because it covers files and pasted text. Owner: [gui-navigation.md](gui-navigation.md).
+- The import header keeps normal copy; the destructive cue is the red primary confirm
+  button, not a warning block or amber header text. Owner:
+  [gui-navigation.md](gui-navigation.md).
+- The export scope count is derived from the real serialized settings tree, never
+  hardcoded. Owner: [gui-navigation.md](gui-navigation.md).
+- Export/import success and error chips use the existing `ok`/`dirty`/`danger` tokens with
+  the shared pill geometry; no new colors or tones. Owner:
+  [gui-navigation.md](gui-navigation.md).
+
 ## Info surface (About)
 
 - The changelog parser returns a structured node model (never HTML or `{@html}`); only
@@ -516,7 +533,11 @@ right:-10px`); position overrides are absolute top/bottom offsets with a host-qu
 - Docs index: [INDEX.md](INDEX.md)
 - Gate: `scripts/check-docs.mjs`
 
-Verified: 2026-12-10 — the guide drawer band is host-owned
+Verified: 2026-12-10 — data surface contract added (local import mode, preview-first,
+source-neutral error copy, red primary confirm, derived export count, ok/dirty/danger chips)
+against `src/lib/gui/shell/DataSurface.svelte`, `src/lib/gui/shell/shell.css`,
+`src/lib/gui/i18n-translations.ts` and `e2e/tests/shell-navigation.spec.ts`; earlier
+2026-12-10 — the guide drawer band is host-owned
 (`#guide { top: 55px; height: calc(100vh - 55px) }`, `#contentContainer { padding-top: 0;
 padding-bottom: 0 }`, `#guide-content { height: calc(100vh - 55px) }`) because the native reserve
 is layout-dependent

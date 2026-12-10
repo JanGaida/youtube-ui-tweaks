@@ -1548,6 +1548,17 @@ button.yt-tweaks-stepper-unit:disabled {
     cursor: default;
 }
 
+.yt-tweaks-btn--secondary {
+    border-color: transparent;
+    background: var(--yt-tweaks-chip-bg);
+    color: var(--yt-tweaks-text);
+}
+
+.yt-tweaks-btn--secondary:hover {
+    border-color: transparent;
+    background: var(--yt-tweaks-chip-hover);
+}
+
 .yt-tweaks-btn--primary {
     border-color: var(--yt-tweaks-red-strong);
     background: var(--yt-tweaks-red-strong);
