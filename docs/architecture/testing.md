@@ -287,18 +287,32 @@ and writes `test-results/history-headings/*.png` for visual inspection (see
 [history-grid.md](history-grid.md)).
 
 **Guide drawer E2E**: `e2e/tests/guide-drawer.spec.ts` route-serves a synthetic YouTube shell
-that mirrors the live 2026-12-09 geometry (`ytd-masthead` 0–56, drawer at `top: -120px` with
-`#contentContainer { padding-top: 120px }` and `#guide-content > #header` + renderer, plus a
-minimal open/close script) and boots the built userscript with seeded guide settings. Two page
-variants are exercised: `watch` (served at `/watch`, `--ytd-masthead-height: 56px`, no content
-band) and `home` (no variable, 112 px `#frosted-glass`, sticky chip bar at 56–112 px with a
-higher z). It pins the one-offset contract (drawer header `display: none`, scroll viewport top
-=== masthead bottom minus the 1px seam overlap with height === viewport minus that top, first
-entry top within 1px of the masthead bottom, docked z 2015, glass pinned to 56 px), the non-watch
-isolation cap (the chip bar cannot cover the first entry; `watch` emits no cap) and the float
-outside-click chain (`elementFromPoint` over the gray area = the extension scrim, a click
-closes, a panel click keeps it open). It is a geometry/hit-testing harness, not a capture — a
-static fixture cannot open or close a real drawer.
+that mirrors the live 2026-12-10 geometry and boots the built userscript with seeded guide
+settings. Two native layouts are exercised: `wide` (drawer `top: 56px`, container padding
+`0 0 120px`) and `compact` (`top: -120px`, padding `120px 0 120px`). Two page variants: `watch`
+(served at `/watch`, `--ytd-masthead-height: 56px`, no content band) and `home` (no variable,
+112 px `#frosted-glass`, sticky chip bar at 56–112 px with a higher z). The shell mirrors the
+live chain (`#guide-content > #guide-wrapper > #guide-inner-content`, the inner node is the
+scroller) and pins the host-owned band (`#guide` top 55, container padding 0, inner scroller top
+= 55 and height = viewport − 55, first entry at the masthead bottom) across both layouts × pages
+× `docked`/`float`/`pinned`, the former scroller margin never returning, docked z 2015, the
+glass pin, the non-watch isolation cap (the chip bar cannot cover the first entry; `watch` emits
+no cap) and the float outside-click chain (`elementFromPoint` over the gray area = the extension
+scrim, a click closes, a panel click keeps it open). The long-content float case pins the surface
+carrier (`#guide-content` carries the milky background + blur, the renderer stays transparent),
+containment on `#guide-inner-content` and no page chaining (a wheel scroll keeps
+`window.scrollY === 0`). It is a geometry/hit-testing harness, not a capture — a static fixture
+cannot open or close a real drawer.
+
+**Guide native-geometry fixture guard**:
+`src/lib/core/__tests__/guide-geometry.fixture.test.ts` reads the `guide-full` capture's
+`stylesOnly` computed blocks and asserts the native matrix is still one of the modeled layouts
+(`#guide` top 56/-120; `#contentContainer` vertical padding `0/120` or `120/120`) and that
+`#guide-inner-content` is still the scroller. It skips until the fixture is recaptured (the
+`stylesOnly` roots were added to the scene on 2026-12-10); after `npm run fixtures:capture` it is
+the first alarm when YouTube shifts the native band, pointing at `src/lib/core/guide/css.ts` and
+the wide/compact shell in `e2e/tests/guide-drawer.spec.ts`. Fixtures cannot test layout — the
+real position contract stays in the E2E browser harness above.
 
 **Grid geometry contract**: `e2e/tests/grid-thumbnail-ratio.spec.ts` drives the synthetic
 `grid-thumbnail-row.fixture.html` (rich-grid + lockup box model whose grid cell is shorter than the
@@ -409,10 +423,15 @@ the masthead custom-button coarse target with the no-hover idle opacity, and scr
 taps; the Firefox project stays the functional
 target and ignores the touch spec. Earlier 2026-12-09 — unit coverage scope is TypeScript-only (`src/**/*.ts`; Svelte markup
 is E2E-owned and leaves the denominator, same as `redirect-rules` ADR 0048);
-`vitest.config.ts` and ADR 0066 (amendment 2026-12-09) updated. Later 2026-12-09: the guide
-drawer spec now serves two page variants (`/watch`, `home`) against the measured live geometry
-and pins the single scroll-viewport offset plus the non-watch chip-bar cap
-(`e2e/tests/guide-drawer.spec.ts`, `src/lib/core/__tests__/guide-css.test.ts`).
+`vitest.config.ts` and ADR 0066 (amendment 2026-12-09) updated. Later 2026-12-10: the guide
+drawer spec serves both native layouts (`wide` 56px host reserve, `compact` -120/120), models the
+native container `padding-bottom: 120px` and the live inner scroller, and both page variants
+(`/watch`, `home`); it pins the host-owned 55px drawer band (no scroller margin, outer paddings
+zeroed) and covers the float surface carrier plus `overscroll-behavior: contain` on
+`#guide-inner-content` (`e2e/tests/guide-drawer.spec.ts`,
+`src/lib/core/__tests__/guide-css.test.ts`). The `guide-full` scene now records
+`#contentContainer`/`#guide-inner-content` as `stylesOnly` computed blocks so
+`guide-geometry.fixture.test.ts` can alarm on native-geometry drift after a recapture.
 Earlier: 2026-12-07 — new coverage: vertical playlist split (playlist beside metadata via
 marker-scoped grid) in `watch-secondary.dom.test.ts`, `watch-secondary.test.ts`; the
 `watch-flexy-playlist` capture scene + fixture test and

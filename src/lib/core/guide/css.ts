@@ -101,29 +101,38 @@ export function guideCss(g: GuideSettings, page: PageType): string[] {
         //   collapsible section header inside the drawer (e.g. "Mein YouTube" —
         //   `ytd-guide-collapsible-section-entry-renderer > div#header`), so that header
         //   vanished on drawer surfaces but stayed in `standard` (2026-12-09 report).
-        // ! Do NOT add a renderer `margin-top` here: the live drawer already reserves the
-        //   masthead band on its own content wrapper. Reserve 56px + margin 56px pushed the
-        //   first guide entry to 112px (empty band above it, 2026-12-09 report). Exactly one
-        //   offset exists, and it is YouTube's.
         rules.push(`${DRAWER} #header:has(#guide-button) { display: none !important; }`);
 
-        // ── Scroll viewport: one owned band below the masthead ───────────────
-        // * Live measurement 2026-12-09 (`/` and `/watch`, drawer open): the drawer is shifted
-        //   `-120px` and `#contentContainer` compensates with `padding-top: 120px`, so the first
-        //   entry sits at viewport 0 — behind the 56px masthead. YouTube's net reserve is 0 on
-        //   the current build, not 56.
-        // * The content scroller (`#guide-content`, measured 898px tall = full viewport) also
-        //   ran its scrollbar under the masthead. Moving the box down and capping its height at
-        //   the viewport bottom puts both the first row and the scrollbar at the masthead bottom.
-        // * A hard 56 boundary leaves a 1px seam between masthead and panel (background showing
-        //   through the sub-pixel edge, both pages, 2026-12-09 report). Start the panel 1px
-        //   higher, under the opaque masthead, so the surfaces touch without a line.
-        // ! One offset only: do not also pad the renderer or zero YouTube's `-120`/`120` pair
-        //   (the carrier of the `-120` is unverified; normalizing one half would move the panel
-        //   further behind the masthead).
+        // ── Drawer band: the extension owns one band below the masthead ───────
+        // * Measured 2026-12-10 (drawer open, de-DE): YouTube's native reserve is
+        //   LAYOUT-dependent, not always 0:
+        //     wide desktop (1691px):  #guide top 56px,  #contentContainer padding 0 0 120 → net 56
+        //     compact (907px):        #guide top -120px, #contentContainer padding 120 0 120 → net 0
+        //   The bottom 120px is NOT reserved space: the native host extends 120px below the
+        //   viewport (`bottom: -120px`) so its 120px bottom padding sits off-screen and the
+        //   inner scroller ends at the viewport bottom. With the host normalized to the viewport,
+        //   that padding shrinks the scroller by 120px (panel ended at 778px; 2026-12-10 report).
+        //   `#guide-spacer` is height 0 in both layouts — it is not the carrier.
+        // * The former scroller margin (`margin-top: 55`) assumed net 0 and therefore doubled the
+        //   band in the wide layout (first entry at 111px; 2026-12-10 report). The extension now
+        //   normalizes BOTH native halves and owns the band on the drawer host: host top 55,
+        //   container padding 0. The height cap keeps the scrollbar at the viewport bottom.
+        // * The live scroll container is `#guide-inner-content` (overflow-y auto, inside
+        //   `#guide-content`, which only carries the float surface). Containment must sit on the
+        //   node that actually scrolls.
+        // ! Normalize host top AND both vertical container paddings together. Touching only one
+        //   side pushes the panel behind the masthead or shortens it (the matrix above).
+        // * Unscoped by `[opened]` so open/close cannot jump vertically; while closed the drawer
+        //   is translated off-screen and the scrim is fixed to the viewport, so the geometry is
+        //   not visible.
         rules.push(
-            `${DRAWER} #guide-content { margin-top: ${GUIDE_TOP_PX}px !important; height: calc(100vh - ${GUIDE_TOP_PX}px) !important; }`,
+            `${DRAWER} { top: ${GUIDE_TOP_PX}px !important; height: calc(100vh - ${GUIDE_TOP_PX}px) !important; }`,
         );
+        rules.push(`${CONTAINER} { padding-top: 0 !important; padding-bottom: 0 !important; }`);
+        rules.push(
+            `${DRAWER} #guide-content { height: calc(100vh - ${GUIDE_TOP_PX}px) !important; overscroll-behavior: contain !important; }`,
+        );
+        rules.push(`${DRAWER} #guide-inner-content { overscroll-behavior: contain !important; }`);
 
         // ── Content stacking cap (non-watch pages) ───────────────────────────
         // * Home/feed pages own the sticky chip bar in the content layer; without the cap it
@@ -164,19 +173,25 @@ export function guideCss(g: GuideSettings, page: PageType): string[] {
             `ytd-app:has(${DRAWER}[opened]) #frosted-glass { height: ${MASTHEAD_H}px !important; min-height: 0 !important; max-height: ${MASTHEAD_H}px !important; }`,
         );
         // ── Float look ───────────────────────────────────────────────────────
-        // * The drawer host fills the viewport, so a background or backdrop-filter on it veils
-        //   the whole page (chips included) and blurs the masthead area. The visible surface is
-        //   the guide panel, which starts below the masthead; the host and its wrappers stay
-        //   transparent.
+        // * The drawer host can span the viewport, so a surface on it would veil the whole page
+        //   (chips included) and blur the masthead area. The surface therefore belongs to the
+        //   panel, never to the host.
+        // * The renderer is the *scrolling content*: a surface there moves with vertical
+        //   scroll/overscroll and exposes the page behind it (2026-12-10 report: the panel turns
+        //   into a shifted rectangle on touch drag). The milky background + blur live on the
+        //   scroll port (`#guide-content`), which fills the band and does not move with its
+        //   content; `overscroll-behavior: contain` (drawer band block) also stops chaining to
+        //   the page behind.
         if (plan.presentation === "float") {
             rules.push(
                 `${DRAWER}[opened] { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }`,
             );
+            rules.push(`${DRAWER}[opened] #contentContainer { background: transparent !important; }`);
             rules.push(
-                `${DRAWER}[opened] #contentContainer, ${DRAWER}[opened] #guide-content { background: transparent !important; }`,
+                `${DRAWER}[opened] ${RENDERER} { background-color: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }`,
             );
             rules.push(
-                `${DRAWER}[opened] ${RENDERER} { background-color: color-mix(in srgb, var(--yt-spec-base-background, #0f0f0f) 75%, transparent) !important; -webkit-backdrop-filter: blur(12px) !important; backdrop-filter: blur(12px) !important; min-height: calc(100vh - ${MASTHEAD_H}px) !important; }`,
+                `${DRAWER}[opened] #guide-content { background-color: color-mix(in srgb, var(--yt-spec-base-background, #0f0f0f) 75%, transparent) !important; -webkit-backdrop-filter: blur(12px) !important; backdrop-filter: blur(12px) !important; }`,
             );
             // * Outside-click: the drawer host still spans the whole viewport. With
             //   `pointer-events: auto` it swallows every click before the scrim (z 2009), so

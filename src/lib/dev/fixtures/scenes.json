@@ -426,6 +426,23 @@
                         "#guide-button",
                         "ytd-watch-flexy"
                     ]
+                },
+                {
+                    "root": "tp-yt-app-drawer#guide",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["#contentContainer", "#guide-wrapper", "#guide-content", "#guide-inner-content"]
+                },
+                {
+                    "root": "#contentContainer",
+                    "limit": 1,
+                    "stylesOnly": true,
+                    "probes": ["#guide-wrapper", "#guide-content", "#guide-inner-content"]
+                },
+                {
+                    "root": "tp-yt-app-drawer#guide #guide-inner-content",
+                    "limit": 1,
+                    "stylesOnly": true
                 }
             ]
         },
