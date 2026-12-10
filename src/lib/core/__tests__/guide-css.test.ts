@@ -68,11 +68,18 @@ describe("guideCss surfaces", () => {
         );
     });
 
-    it("float puts the translucent surface on the guide panel, never on the drawer host", () => {
+    it("float puts the translucent surface on the scroll port, never on the host or renderer", () => {
         const out = css(guide({ surface: "drawer-only", presentation: "float" }));
-        expect(out).toContain("tp-yt-app-drawer#guide[opened] ytd-guide-renderer { background-color: color-mix");
-        expect(out).toContain("backdrop-filter: blur(12px)");
-        // * The drawer host fills the viewport: it must stay transparent and must not blur the
+        // * The renderer is the scrolling content; a surface there moves on vertical drag and
+        //   lets the page behind show through (2026-12-10 report).
+        expect(out).toContain(
+            "tp-yt-app-drawer#guide[opened] #guide-content { background-color: color-mix(in srgb, var(--yt-spec-base-background, #0f0f0f) 75%, transparent) !important; -webkit-backdrop-filter: blur(12px) !important; backdrop-filter: blur(12px) !important; }",
+        );
+        expect(out).toContain(
+            "tp-yt-app-drawer#guide[opened] ytd-guide-renderer { background-color: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }",
+        );
+        expect(out).not.toContain("min-height: calc(100vh");
+        // * The drawer host can span the viewport: it must stay transparent and must not blur the
         //   page (otherwise the milky surface and the blur veil chips and masthead).
         expect(out).toContain(
             "tp-yt-app-drawer#guide[opened] { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }",
@@ -92,19 +99,33 @@ describe("guideCss surfaces", () => {
         }
     });
 
-    it("owns exactly one top offset on the scroll viewport (first row + scrollbar)", () => {
-        // * Live measurement 2026-12-09: the native net reserve is 0 and the scroller spans the
-        //   full viewport, so its box (not the renderer content) carries the single 56px band.
+    it("owns the drawer band on the host and normalizes both native halves", () => {
+        // * Live measurement 2026-12-10: the native reserve is layout-dependent — wide desktop
+        //   reserves 56px through the host `top`, compact through `-120px` + 120px padding. The
+        //   extension therefore normalizes both halves and owns one 55px band on the host.
+        const host = "tp-yt-app-drawer#guide { top: 55px !important; height: calc(100vh - 55px) !important; }";
+        const container =
+            "tp-yt-app-drawer#guide #contentContainer { padding-top: 0 !important; padding-bottom: 0 !important; }";
+        const scroller =
+            "tp-yt-app-drawer#guide #guide-content { height: calc(100vh - 55px) !important; overscroll-behavior: contain !important; }";
+        // * The live scroll container is the inner scroller; containment must sit on it.
+        const inner = "tp-yt-app-drawer#guide #guide-inner-content { overscroll-behavior: contain !important; }";
         for (const presentation of ["docked", "float", "pinned"] as const) {
             const out = css(guide({ surface: "drawer-only", presentation }));
-            expect(out).toContain(
-                "tp-yt-app-drawer#guide #guide-content { margin-top: 55px !important; height: calc(100vh - 55px) !important; }",
-            );
+            expect(out).toContain(host);
+            expect(out).toContain(container);
+            expect(out).toContain(scroller);
+            expect(out).toContain(inner);
+            expect(out).not.toContain("margin-top: 55px");
             expect(out).not.toContain("--ytd-masthead-height");
             expect(out).not.toContain("ytd-guide-renderer { padding-top");
         }
         for (const surface of ["standard", "hidden"] as const) {
-            expect(css(guide({ surface }))).not.toContain("#guide-content { margin-top");
+            const out = css(guide({ surface }));
+            expect(out).not.toContain("tp-yt-app-drawer#guide { top: 55px");
+            expect(out).not.toContain("#contentContainer { padding-top: 0");
+            expect(out).not.toContain("overscroll-behavior");
+            expect(out).not.toContain("#guide-inner-content");
         }
     });
 
@@ -201,13 +222,12 @@ describe("guideCss launcher + styling", () => {
 });
 
 describe("guideCss page awareness", () => {
-    it("emits the same offset rules on watch and home, only the cap differs", () => {
+    it("emits the same drawer band on watch and home, only the cap differs", () => {
         const watch = css(guide({ surface: "drawer-only", presentation: "docked" }), "watch");
         const home = css(guide({ surface: "drawer-only", presentation: "docked" }), "home");
-        const offset =
-            "tp-yt-app-drawer#guide #guide-content { margin-top: 55px !important; height: calc(100vh - 55px) !important; }";
-        expect(watch).toContain(offset);
-        expect(home).toContain(offset);
+        const band = "tp-yt-app-drawer#guide { top: 55px !important; height: calc(100vh - 55px) !important; }";
+        expect(watch).toContain(band);
+        expect(home).toContain(band);
         // * Watch has no content-level chip bar; non-watch pages cap the content stack.
         expect(watch).not.toContain("isolation: isolate");
         expect(home).toContain("isolation: isolate");

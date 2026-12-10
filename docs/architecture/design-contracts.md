@@ -270,22 +270,30 @@ flowchart LR
   above the masthead (2020). `isolation: isolate` on `#page-manager` while the drawer is open
   runs on every drawer surface for non-watch pages (the sticky chip bar lives there); `watch`
   emits no cap. The milky
-  background + blur live on the guide panel (`ytd-guide-renderer`), never on the full-page drawer
-  host; content, chips and masthead outside the panel stay un-veiled. The full-viewport drawer
+  background + blur live on the non-scrolling port `#guide-content`, never on the full-page
+  drawer host and never on the scrolling renderer (a surface there moves with vertical
+  drag/overscroll and exposes the page behind it, 2026-12-10); the live scroll container is
+  `#guide-inner-content`, where `overscroll-behavior: contain` stops chaining. Content, chips and
+  masthead outside the panel stay un-veiled. The full-viewport drawer
   host passes pointer events while open (`pointer-events: none`, panel `auto`) so the scrim — not
   the transparent host — receives outside clicks. Owner: [guide-sidebar.md](guide-sidebar.md).
 - Every drawer surface hides the drawer's own brand header
   (`#guide #header:has(#guide-button)`): the live `ytd-masthead` is the only top row. The
   selector must target the brand row, not every `#header` descendant — the drawer also contains
   collapsible section headers with `id="header"` (e.g. "Mein YouTube"), which must stay visible
-  (2026-12-09). The extension owns exactly ONE top offset on the content scroller
-  (`#guide-content { margin-top: 55; height: calc(100vh - 55px) }`, a 1px overlap under the
-  masthead that removes the seam at a hard 56 boundary): the live build's net reserve is 0
-  (drawer `-120px`, `#contentContainer` `padding-top: 120px`), measured 2026-12-09 on `/` and
-  `/watch`; the first row and the scrollbar start at the masthead bottom, and the scroll area
-  ends at the viewport bottom. Never add a second band and never zero only one half of
-  YouTube's compensation. The literal 56 replaces `var(--ytd-masthead-height)`, which is absent
-  on `/`.
+  (2026-12-09). The extension owns exactly ONE band on the drawer host
+  (`#guide { top: 55px; height: calc(100vh - 55px) }` + `#contentContainer { padding-top: 0;
+padding-bottom: 0 }`, with `#guide-content { height: calc(100vh - 55px) }`; a 1px overlap
+  under the masthead that removes the seam at a hard 56 boundary). The native reserve is
+  layout-dependent (measured 2026-12-10, drawer open, de-DE): wide desktop `#guide` top `56px` +
+  container padding `0 0 120px`; compact `#guide` top `-120px` + padding `120px 0 120px`;
+  `#guide-spacer` is 0 in both. The bottom 120px pairs with the native host `bottom: -120px`; if
+  only the host is normalized it shortens the panel by 120px (2026-12-10 report). Normalize the
+  host top and both vertical paddings together — one side alone pushes the panel behind the
+  masthead or shortens it. The first row and the scrollbar start at the masthead bottom, and the
+  scroll area ends at the viewport bottom; the live scroll container is
+  `#guide-inner-content`. Never add a second band. The literal 56 replaces
+  `var(--ytd-masthead-height)`, which is absent on `/`.
   Docked/pinned sit at drawer `z-index` 2015 (below the masthead layer), and while
   `#guide[opened]` the 112 px masthead backdrop `#frosted-glass` is pinned to the masthead height
   so it cannot veil the first entry (or, on float, the isolation-capped chip bar). Hide only
@@ -508,18 +516,24 @@ right:-10px`); position overrides are absolute top/bottom offsets with a host-qu
 - Docs index: [INDEX.md](INDEX.md)
 - Gate: `scripts/check-docs.mjs`
 
-Verified: 2026-12-10 — page-side touch contract added (masthead no-hover opacity, coarse
-hit rings for masthead buttons/scroll chips, 44 px show-more height, wider tab rails); earlier 2026-12-07 — payload migrations are shared via `migrateStoredPayload()` on
-load/import/adopt; CSS-feeding numeric leaves (incl. the anonymize blur) are clamped at the
-boundary and leaf type conflicts fall back to the default. 2026-12-09 (later): the guide's top
-offset is one extension-owned band on the content scroller
-(`#guide-content { margin-top: 55; height: calc(100vh - 55px) }`, 1px overlap under the
-masthead), so the first row and the scrollbar start at the masthead bottom, because the live net
-reserve measured 0 on `/` and `/watch`; the literal 56 replaces the page-inconsistent
+Verified: 2026-12-10 — the guide drawer band is host-owned
+(`#guide { top: 55px; height: calc(100vh - 55px) }`, `#contentContainer { padding-top: 0;
+padding-bottom: 0 }`, `#guide-content { height: calc(100vh - 55px) }`) because the native reserve
+is layout-dependent
+(wide host top `56px` + bottom padding `120px`, compact `-120px` + `120px 0 120px`; measured on
+`/` and `/watch`). The float milky surface + blur moved from the scrolling renderer to the
+non-scrolling port `#guide-content`, with containment on the real scroller
+`#guide-inner-content`, so vertical drag/overscroll cannot expose the page (2026-12-10 reports).
+The 2026-12-09 scroller margin is removed and its net-reserve-0 assumption is superseded.
+2026-12-10 — page-side touch contract added (masthead no-hover opacity, coarse hit rings for
+masthead buttons/scroll chips, 44 px show-more height, wider tab rails); earlier 2026-12-07 —
+payload migrations are shared via `migrateStoredPayload()` on load/import/adopt; CSS-feeding
+numeric leaves (incl. the anonymize blur) are clamped at the boundary and leaf type conflicts
+fall back to the default. 2026-12-09 (superseded 2026-12-10): the guide's top offset was one
+extension-owned band on the content scroller; the literal 56 replaces the page-inconsistent
 `--ytd-masthead-height`, and the content stacking cap runs on every drawer surface for
-non-watch pages
-(`guideCss(settings, page)`); pinned by `e2e/tests/guide-drawer.spec.ts` (two page variants).
-2026-12-09 (later): the drawer
+non-watch pages (`guideCss(settings, page)`); pinned by `e2e/tests/guide-drawer.spec.ts`
+(layout × page combinations). 2026-12-09 (later): the drawer
 brand-header hide rule is narrowed to `#header:has(#guide-button)` so collapsible section headers
 (e.g. "Mein YouTube") stay visible on drawer surfaces; the launcher control stays enabled while
 `pinned` (`native` exits to `docked`), and the pin coupling is only written on `drawer-only`

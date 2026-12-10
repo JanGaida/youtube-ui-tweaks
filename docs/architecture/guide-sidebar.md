@@ -64,7 +64,7 @@ flowchart LR
   Plan -->|hidden| Hidden["no mini-guide, no drawer, offset 0, launcher hidden"]
   Plan -->|drawer-only| Drawer["mini-guide suppressed"]
   Drawer -->|docked| Docked["offset 0 closed; native/preset offset open"]
-  Drawer -->|float| Overlay["constant offset 0, z-index 2010, scrim, content stack capped,<br/>milky surface on the guide panel"]
+  Drawer -->|float| Overlay["constant offset 0, z-index 2010, scrim, content stack capped,<br/>milky surface on the guide scroll port"]
   Drawer -->|pinned| Pinned["forced open, preset offset"]
 ```
 
@@ -98,18 +98,24 @@ Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
   collapsible section header inside the drawer (e.g. "Mein YouTube",
   `ytd-guide-collapsible-section-entry-renderer > div#header`), which vanished on drawer surfaces
   while staying visible in `standard` (2026-12-09 report). The extension owns **exactly one**
-  top offset on the scroll viewport: `#guide-content { margin-top: 55px; height: calc(100vh -
-55px) }` (1px overlap under the masthead; a hard 56 boundary left a visible seam between the
-  two surfaces). The live drawer does **not** reserve the masthead band on the current build —
-  measured 2026-12-09 on `/` and `/watch` (drawer open): `#guide` is shifted `-120px` and
-  `#contentContainer` compensates with `padding-top: 120px`, so the first entry sits at viewport
-  0 behind the 56px masthead (net reserve 0). The scroller box carries the single owned band, so
-  the first row **and the scrollbar** start at the masthead bottom and the scroll area ends at
-  the viewport bottom. Never add a second offset.
+  band on the drawer **host**: `#guide { top: 55px; height: calc(100vh - 55px) }` plus
+  `#contentContainer { padding-top: 0; padding-bottom: 0 }`, with `#guide-content { height:
+calc(100vh - 55px) }` (1px overlap under the masthead; a hard 56 boundary leaves a visible
+  seam). The native reserve is **layout-dependent** (measured 2026-12-10, drawer open, de-DE):
+  wide desktop (1691px) `#guide` top `56px` + container padding `0 0 120px` → net 56; compact
+  (907px) `#guide` top `-120px` + padding `120px 0 120px` → net 0; `#guide-spacer` is
+  `height: 0` in both. The bottom `120px` is not reserved space: the native host extends 120px
+  below the viewport (`bottom: -120px`), so with the host normalized to the viewport it would
+  shrink the panel by 120px unless zeroed too (panel ended at 778px, 2026-12-10 report). A
+  scroller margin assumed net 0 and doubled the band in the wide layout (first entry at 111px,
+  2026-12-10). Normalize **both** native halves together (host top + both container paddings) —
+  touching one side pushes the panel behind the masthead or shortens it. The host band is
+  unscoped by `[opened]` so open/close cannot jump vertically; while closed the drawer is
+  translated off-screen and the scrim is viewport-fixed, so the geometry is not visible. The
+  first row **and the scrollbar** start at the masthead bottom and the scroll area ends at the
+  viewport bottom.
   The literal `56` replaces `var(--ytd-masthead-height, 56px)` because that variable is defined
-  on `/watch` but absent on `/`; guide layout must not be page-inconsistent. Do not zero the
-  drawer's native `-120`/`120` pair: its carrier (computed `top` vs `transform`) is unverified,
-  and normalizing only one half pushes the panel further behind the masthead.
+  on `/watch` but absent on `/`; guide layout must not be page-inconsistent.
 - **Drawer layer (docked/pinned).** The drawer sits at `z-index: 2015` — below the masthead layer
   (2020), above page content — so the masthead paints the 0–56 band and scrolled guide content
   can never paint over it. Float keeps `z-index: 2010`.
@@ -123,12 +129,16 @@ Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
   (`--yt-tweaks-glass-h`, see [feed-chips.md](feed-chips.md)) deliberately uses a custom property
   and a stylesheet rule instead of an inline height, so this `:has()` rule keeps winning by
   specificity while the drawer is open.
-- **Float surface (float).** The translucent background and `backdrop-filter` live on the guide
-  panel (`ytd-guide-renderer`), not on the drawer host. The host fills the viewport, so styling it
-  would veil the whole page (chips included) and blur the masthead area; the host and its wrappers
-  stay transparent. The panel surface starts below the masthead and fills the drawer height, so
-  page content, chips and the player outside the panel keep their native rendering (chips remain
-  visible, dimmed by the 25% scrim).
+- **Float surface (float).** The translucent background and `backdrop-filter` live on the
+  non-scrolling port `#guide-content` (inside it the live scroll container
+  `#guide-inner-content` actually scrolls), never on the drawer host and never on the renderer.
+  The host can span the viewport, so styling it would veil the page (chips included) and blur
+  the masthead area; the renderer is the scrolling content, so a surface there moves with
+  vertical drag/overscroll and exposes the page behind (2026-12-10 report: the panel looked like
+  a shifted rectangle). The port fills the drawer band and stays put while its content scrolls;
+  `overscroll-behavior: contain` on the inner scroller (and the port) stops chaining to the
+  page. Page content, chips and the player outside the panel keep their native rendering (chips
+  remain visible, dimmed by the 25% scrim).
 - `hidden` hides both renderers and forces offset 0.
 - **Width** (`compact` 200px / `large` 280px): `--app-drawer-width` on `ytd-app`, plus
   `width/min-width/max-width` on the drawer, its `#contentContainer` and `ytd-guide-renderer`.
@@ -191,22 +201,23 @@ Invariants (single implementation in `resolveGuide`, UI locks, imports clamp):
   drawer also contains collapsible section headers with `id="header"` (e.g. "Mein YouTube"),
   and a bare descendant match hid them too (2026-12-09). Keeping the brand row duplicated the
   top row in docked and ghosted behind the masthead in float.
-- The live drawer does **not** reserve the masthead band on the current build. Measured
-  2026-12-09 with the drawer open, on `/` and `/watch`: `#guide` top `-120px`,
-  `#contentContainer` `padding-top: 120px`, `#guide-content` top `0`, renderer top `0`, first
-  row top `0` — the first entry starts behind the 56px masthead. The extension therefore owns
-  exactly one offset on the content scroller:
-  `#guide-content { margin-top: 55px; height: calc(100vh - 55px) }`. The 1px overlap under the
-  masthead removes the visible seam at a hard 56 boundary. That puts the first row flush at the
-  masthead bottom **and** confines the guide's scrollbar to the same band (the scroller
-  previously ran the full viewport height, so its scrollbar continued under the masthead —
-  2026-12-09 watch-page report). No `margin-top` on the renderer, no second band,
-  no zeroing of YouTube's `-120/120` pair (the carrier of the `-120` is unverified; normalizing
-  one half would move the panel further behind the masthead). Pinned by
-  `e2e/tests/guide-drawer.spec.ts` for docked/float/pinned on both page variants.
+- The native reserve is **layout-dependent** (measured 2026-12-10 with the drawer open, on `/`
+  and `/watch`, de-DE): wide desktop (1691px) → `#guide` top `56px`,
+  `#contentContainer` padding `0 0 120px` (net 56); compact (907px) → `#guide` top `-120px`,
+  padding `120px 0 120px` (net 0). `#guide-spacer` is `height: 0` in both layouts. The bottom
+  `120px` pairs with the native host's `bottom: -120px`: it sits off-screen while the host
+  extends past the viewport. Once the host is normalized to the viewport, that padding must be
+  zeroed too, or the panel ends 120px above the viewport bottom (2026-12-10 report). The
+  extension therefore owns exactly one band on the drawer host:
+  `#guide { top: 55px; height: calc(100vh - 55px) }` + `#contentContainer { padding-top: 0;
+padding-bottom: 0 }`, with `#guide-content { height: calc(100vh - 55px) }` so the first row
+  and the scrollbar end at the viewport bottom. The 1px overlap removes the seam at a hard 56
+  boundary. Both native halves are normalized together — one side alone moves the panel behind
+  the masthead or shortens it. Pinned by `e2e/tests/guide-drawer.spec.ts` for docked/float/pinned
+  on both page variants **and both native layouts**.
 - `--ytd-masthead-height` is defined on `/watch` but absent on `/`; the guide uses the literal
-  `56` for the offset, the float `min-height` (`calc(100vh - 56px)`), the scrim `top` and the
-  `#frosted-glass` pin, so the geometry cannot diverge by page.
+  `56` for the band, the scrim `top` and the `#frosted-glass` pin, so the geometry cannot
+  diverge by page.
 - Only the extension's own masthead bars are hidden inside the drawer (`#yt-tweaks-leftbar`,
   `#yt-tweaks-rightbar`, `#yt-tweaks-homebar`), so their buttons cannot appear twice when YT
   clones the masthead into the drawer.
@@ -257,8 +268,8 @@ flowchart TB
     A7["group + entry order via signature-checked DOM moves"]
     A8["show-more via structural expander state"]
     A9["overlay scrim + click-to-close + content stacking cap + host pointer-events pass-through"]
-    A10["milky float surface scoped to the guide panel (never the host)"]
-    A11["first entry starts at the masthead bottom (one owned 56px renderer band); the live masthead is the only brand row"]
+    A10["milky float surface scoped to the non-scrolling port #guide-content (never the host or renderer); containment on #guide-inner-content"]
+    A11["first entry starts at the masthead bottom (one owned 55px host band, host top + both container paddings normalized); the live masthead is the only brand row"]
   end
 
   subgraph NotSupported["Deliberately not supported"]
@@ -295,12 +306,17 @@ flowchart TB
 - Decisions: [ADR 0065](../adr/0065-dirty-scope-routing-and-reconcile-only-features.md)
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-07 — the `#guide-button` / expander / collapser selector literals are now
-shared constants in `src/lib/core/guide/entries/keys.ts`, consumed by both
-`src/lib/core/guide/css.ts` and `src/lib/core/guide/dom/reconcile.ts` (WART-2). 2026-12-09: the
-drawer top offset is native (the content wrapper reserves the masthead band); the renderer
-`margin-top` was removed so the first entry no longer sits 56px too low, and
-`e2e/tests/guide-drawer.spec.ts` pins the first-entry position for docked/float/pinned. Still valid as of 2026-12-01 (drawer below the masthead +
+Verified: 2026-12-10 — live measurement on `/` and `/watch` (drawer open) shows the native
+reserve is layout-dependent: wide desktop `#guide` top `56px` + container padding `0 0 120px`;
+compact `#guide` top `-120px` + padding `120px 0 120px`; `#guide-spacer` is 0 in both. The
+bottom 120px pairs with the host's native `bottom: -120px`, so the guide normalizes the host top
+and BOTH vertical container paddings and owns one 55px band on the host; the live scroller is
+`#guide-inner-content`. The float surface lives on the non-scrolling port `#guide-content`, with
+containment on the inner scroller (2026-12-10 drag report). The 2026-12-09 "net reserve 0 /
+scroller margin" assumption is superseded. 2026-12-07:
+the `#guide-button` / expander / collapser selector literals are shared constants in
+`src/lib/core/guide/entries/keys.ts`, consumed by both `src/lib/core/guide/css.ts` and
+`src/lib/core/guide/dom/reconcile.ts` (WART-2). Still valid as of 2026-12-01 (drawer below the masthead +
 float outside-click) — against
 `src/lib/core/features/guide.ts`, `src/lib/core/guide/resolve.ts`,
 `src/lib/core/guide/css.ts`, `src/lib/core/guide/dom/reconcile.ts`,
@@ -330,7 +346,8 @@ presentation, `#page-manager` stacking is capped while the float drawer is open.
 ; (compact 200, default 240, large 280); the option order stays compact → default → large
 ; 2026-11-28: float surface moved from the full-page drawer host to `ytd-guide-renderer`
 ; (host transparent, no backdrop-filter) so the milky background no longer veils page, chips or
-; masthead; chips stay visible (dimmed by the scrim) while the drawer is open.
+; masthead; chips stay visible (dimmed by the scrim) while the drawer is open. Superseded
+; 2026-12-10: the surface now lives on the scroll port `#guide-content`.
 ; 2026-11-28 (later): the 112 px masthead backdrop (`#frosted-glass`, masthead layer 2020) sat
 ; above the float drawer (2010) and above the isolation-capped chip bar, veiling the drawer top
 ; row and the chips; float now pins the glass to the masthead height while the drawer is open
@@ -356,14 +373,32 @@ exits `pinned` to `docked`, and the pinned coupling only applies on `drawer-only
 `standard`/`hidden` the presentation axis is never written (`src/lib/gui/tabs/GuideSidebarTab.svelte`,
 `src/lib/gui/model/catalog.ts`, `e2e/tests/guide-section-toggles.spec.ts`).
 
-2026-12-09 (later, top-offset contract): live probe with the drawer open on `/` and `/watch`
-showed a net reserve of 0 (drawer `-120px`, `#contentContainer` `padding-top: 120px`) and
-`--ytd-masthead-height` absent on `/`. The guide now emits one owned offset on the content
-scroller (`#guide-content { margin-top: 55px; height: calc(100vh - 55px) }`, 1px overlap under
-the masthead) on drawer surfaces, so the first row and the scrollbar start at the masthead
-bottom without a seam; it uses the literal
-56 for the float `min-height`, scrim and glass pin, and takes the page into the emitter
-(`guideCss(settings, page)`): the content stacking cap runs on every drawer surface for
-non-watch pages, where the sticky chip bar lives. Verified against `src/lib/core/guide/css.ts`,
-`src/lib/core/features/guide.ts`, `src/lib/core/next/core.ts`,
-`src/lib/core/__tests__/guide-css.test.ts`, `e2e/tests/guide-drawer.spec.ts` @ working tree.
+2026-12-09 (later, top-offset contract — superseded 2026-12-10): live probe with the drawer open
+on `/` and `/watch` showed a net reserve of 0 (drawer `-120px`, `#contentContainer`
+`padding-top: 120px`) and `--ytd-masthead-height` absent on `/`. The guide emitted one owned
+offset on the content scroller (`#guide-content { margin-top: 55px; height: calc(100vh -
+55px) }`, 1px overlap under the masthead) on drawer surfaces, so the first row and the scrollbar
+start at the masthead bottom without a seam; it used the literal 56 for the scrim and glass pin,
+and takes the page into the emitter (`guideCss(settings, page)`): the content stacking cap runs
+on every drawer surface for non-watch pages, where the sticky chip bar lives.
+
+2026-12-10 (top-band + float-surface correction): the 2026-12-09 net-reserve-0 assumption only
+holds in compact layout. In the wide desktop layout `#guide` is at `top: 56px` with no container
+padding, so the scroller margin doubled the band (first entry at 111px; 2026-12-10 report). The
+guide now normalizes both native halves and owns the band on the drawer host
+(`#guide { top: 55px; height: calc(100vh - 55px) }`, `#contentContainer { padding-top: 0 }`,
+`#guide-content { height: calc(100vh - 55px); overscroll-behavior: contain }`); the former
+scroller `margin-top` is gone. The float milky surface + blur moved from `ytd-guide-renderer`
+(scrolling content) to the scroll port `#guide-content`, because a vertical touch drag/overscroll
+moved the renderer surface and exposed the page behind it (panel looked like a shifted rectangle).
+A follow-up measurement found the container's native `padding-bottom: 120px` (paired with the
+host's `bottom: -120px`) shortened the panel by 120px once the host was normalized, and that the
+real scroll container is `#guide-inner-content`. Both vertical paddings are now zeroed and
+containment sits on the inner scroller. The synthetic E2E shell models the native bottom padding,
+the inner scroller and both native layouts (`wide`/`compact`), and pins the surface carrier +
+scroll containment. The `guide-full` capture now records `#contentContainer` and
+`#guide-inner-content` as `stylesOnly` blocks so
+`src/lib/core/__tests__/guide-geometry.fixture.test.ts` can alarm on native-geometry drift after a
+recapture (the E2E remains the layout gate). Verified against `src/lib/core/guide/css.ts`,
+`src/lib/core/__tests__/guide-css.test.ts`, `e2e/tests/guide-drawer.spec.ts`,
+`src/lib/core/__tests__/guide-geometry.fixture.test.ts` @ working tree.
