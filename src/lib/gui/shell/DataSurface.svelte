@@ -6,7 +6,7 @@
      */
     import { tick } from "svelte";
     import Icon from "../components/Icon.svelte";
-    import { UI_ICONS } from "../icons";
+    import { MATERIAL_ICONS, MATERIAL_ICON_VIEWBOX, UI_ICONS } from "../icons";
     import { store } from "../../stores/settings.svelte";
     import {
         DEFAULT_SETTINGS,
@@ -26,9 +26,10 @@
     import { getValidationMessage, t } from "../i18n.svelte";
 
     type Step = "idle" | "preview" | "error" | "success";
+    type ImportMode = "file" | "text";
 
     interface Preview {
-        fileName: string;
+        source: string | null;
         valid: number;
         ignored: number;
         reasons: string[];
@@ -48,14 +49,17 @@
     );
 
     let step = $state<Step>("idle");
+    let inputMode = $state<ImportMode>("text");
     let preview = $state<Preview | null>(null);
     let errorText = $state("");
-    let successText = $state("");
-    let exportText = $state("");
+    let importText = $state("");
+    let exported = $state(false);
+    let success = $state<{ applied: number; ignored: number } | null>(null);
     let headingEl: HTMLHeadingElement | null = $state(null);
-    let statusEl: HTMLParagraphElement | null = $state(null);
+    let statusEl: HTMLElement | null = $state(null);
     let fileInput: HTMLInputElement | null = $state(null);
     let chooseEl: HTMLButtonElement | null = $state(null);
+    let textEl: HTMLTextAreaElement | null = $state(null);
 
     const appVersion = $derived(typeof GM_info !== "undefined" ? (GM_info?.script?.version ?? "dev") : "dev");
 
@@ -73,6 +77,8 @@
         out.set(prefix, value);
         return out;
     }
+
+    const settingCount = $derived(flatten(store.settings).size);
 
     function isDynamicGuidePath(path: string): boolean {
         return path.startsWith("guide.entries.hidden.") || path.startsWith("guide.entries.groups.hidden.");
@@ -98,39 +104,57 @@
         tick().then(() => statusEl?.focus({ preventScroll: true }));
     }
 
+    function focusInput(): void {
+        tick().then(() => {
+            if (inputMode === "text") textEl?.focus({ preventScroll: true });
+            else chooseEl?.focus({ preventScroll: true });
+        });
+    }
+
+    function showError(message: string): void {
+        step = "error";
+        errorText = message;
+        preview = null;
+        focusStatus();
+    }
+
+    function errorMessage(error: unknown): string {
+        return error instanceof SyntaxError
+            ? t("data.error.invalidJson")
+            : error instanceof Error
+              ? error.message
+              : String(error);
+    }
+
     function handleFile(file: File): void {
         file.text()
             .then((text) => {
                 if (text.trim().length === 0) {
-                    step = "error";
-                    errorText = t("data.error.empty");
-                    preview = null;
-                    focusStatus();
+                    showError(t("data.error.empty"));
                     return;
                 }
                 try {
                     parsePreview(file.name, text);
                 } catch (error) {
-                    step = "error";
-                    errorText =
-                        error instanceof SyntaxError
-                            ? t("data.error.invalidJson")
-                            : error instanceof Error
-                              ? error.message
-                              : String(error);
-                    preview = null;
-                    focusStatus();
+                    showError(errorMessage(error));
                 }
             })
-            .catch((error) => {
-                step = "error";
-                errorText = error instanceof Error ? error.message : String(error);
-                preview = null;
-                focusStatus();
-            });
+            .catch((error) => showError(error instanceof Error ? error.message : String(error)));
     }
 
-    function parsePreview(fileName: string, text: string): void {
+    function checkText(): void {
+        if (importText.trim().length === 0) {
+            showError(t("data.error.empty"));
+            return;
+        }
+        try {
+            parsePreview(null, importText);
+        } catch (error) {
+            showError(errorMessage(error));
+        }
+    }
+
+    function parsePreview(source: string | null, text: string): void {
         const parsed = JSON.parse(text);
         if (!isSettingsObject(parsed)) throw new Error(t("data.error.notObject"));
         migrateLegacySettings(parsed);
@@ -164,7 +188,7 @@
             focusStatus();
             return;
         }
-        preview = { fileName, valid, ignored, reasons, merged };
+        preview = { source, valid, ignored, reasons, merged };
         step = "preview";
         tick().then(() => headingEl?.focus({ preventScroll: true }));
     }
@@ -176,21 +200,44 @@
             // * Import is a whole-tree swap: the kill-switch/anonymize layers must follow the
             //   imported values (an explicit import also clears the autosave read lock).
             applySystemLayers(store.settings);
-            successText = t("data.success", { applied: preview.valid, ignored: preview.ignored });
+            success = { applied: preview.valid, ignored: preview.ignored };
             step = "success";
             preview = null;
             focusStatus();
         } catch (error) {
-            step = "error";
-            errorText = error instanceof Error ? error.message : String(error);
-            focusStatus();
+            showError(error instanceof Error ? error.message : String(error));
         }
     }
 
     function cancelPreview(): void {
         step = "idle";
         preview = null;
-        tick().then(() => chooseEl?.focus({ preventScroll: true }));
+        errorText = "";
+        focusInput();
+    }
+
+    function resetImport(): void {
+        step = "idle";
+        success = null;
+        errorText = "";
+        importText = "";
+        focusInput();
+    }
+
+    function switchMode(mode: ImportMode): void {
+        if (inputMode === mode) return;
+        inputMode = mode;
+        step = "idle";
+        preview = null;
+        errorText = "";
+        success = null;
+    }
+
+    function onTextInput(): void {
+        if (step === "error") {
+            step = "idle";
+            errorText = "";
+        }
     }
 
     function onExport(): void {
@@ -203,7 +250,7 @@
         anchor.download = fileName;
         anchor.click();
         URL.revokeObjectURL(url);
-        exportText = t("data.export.status", { file: fileName });
+        exported = true;
     }
 
     function onRootKeydown(event: KeyboardEvent): void {
@@ -235,15 +282,39 @@
     </div>
 
     <div class="yt-tweaks-page">
-        <div class="yt-tweaks-data">
+        <div class="yt-tweaks-data" data-state={step} data-mode={inputMode}>
             <section class="yt-tweaks-card yt-tweaks-data-card">
                 <div class="yt-tweaks-card-head">
+                    <span class="yt-tweaks-data-cardicon" aria-hidden="true">
+                        <Icon path={UI_ICONS.export} size={16} />
+                    </span>
                     <div class="yt-tweaks-card-headtext">
                         <h2 class="yt-tweaks-card-title">{t("data.export.title")}</h2>
                         <p class="yt-tweaks-card-desc">{t("data.export.desc")}</p>
                     </div>
                 </div>
                 <div class="yt-tweaks-card-body">
+                    <dl class="yt-tweaks-data-meta">
+                        <div class="yt-tweaks-data-meta-row">
+                            <dt class="yt-tweaks-data-meta-key">{t("data.export.version")}</dt>
+                            <dd class="yt-tweaks-data-meta-val">
+                                <span class="yt-tweaks-pill yt-tweaks-pill--sm">v{appVersion}</span>
+                            </dd>
+                        </div>
+                        <div class="yt-tweaks-data-meta-row">
+                            <dt class="yt-tweaks-data-meta-key">{t("data.export.scope")}</dt>
+                            <dd class="yt-tweaks-data-meta-val">
+                                {t("data.export.scopeValue", { n: settingCount })}
+                            </dd>
+                        </div>
+                        <div class="yt-tweaks-data-meta-row">
+                            <dt class="yt-tweaks-data-meta-key">{t("data.export.format")}</dt>
+                            <dd class="yt-tweaks-data-meta-val">
+                                <Icon path={MATERIAL_ICONS.fileJson} size={16} filled viewBox={MATERIAL_ICON_VIEWBOX} />
+                                <span>JSON</span>
+                            </dd>
+                        </div>
+                    </dl>
                     <div class="yt-tweaks-data-actions">
                         <button
                             type="button"
@@ -251,122 +322,227 @@
                             data-act="export"
                             onclick={onExport}
                         >
-                            <Icon path={UI_ICONS.export} size={14} />
+                            <Icon path={UI_ICONS.floppy} size={14} />
                             {t("btn.export")}
                         </button>
+                        {#if exported}
+                            <div class="yt-tweaks-data-export-status" role="status">
+                                <span class="yt-tweaks-pill is-ok">
+                                    <Icon path={UI_ICONS.check} size={12} />
+                                    {t("data.export.status")}
+                                </span>
+                            </div>
+                        {/if}
                     </div>
-                    {#if exportText}
-                        <p class="yt-tweaks-data-status" role="status">{exportText}</p>
-                    {/if}
                 </div>
             </section>
 
             <section class="yt-tweaks-card yt-tweaks-data-card">
                 <div class="yt-tweaks-card-head">
+                    <span class="yt-tweaks-data-cardicon" aria-hidden="true">
+                        <Icon path={UI_ICONS.import} size={16} />
+                    </span>
                     <div class="yt-tweaks-card-headtext">
                         <h2 class="yt-tweaks-card-title">{t("data.import.title")}</h2>
                         <p class="yt-tweaks-card-desc">{t("data.import.desc")}</p>
                     </div>
                 </div>
                 <div class="yt-tweaks-card-body">
+                    <input
+                        bind:this={fileInput}
+                        class="yt-tweaks-file-input"
+                        type="file"
+                        accept="application/json,.json"
+                        tabindex="-1"
+                        onchange={(event) => {
+                            const input = event.currentTarget as HTMLInputElement;
+                            const file = input.files?.[0];
+                            input.value = "";
+                            if (file) handleFile(file);
+                        }}
+                    />
+
                     {#if step === "idle" || step === "error"}
-                        <p class="yt-tweaks-data-note">
-                            <Icon path={UI_ICONS.warning} size={14} />
-                            <span>{t("data.import.note")}</span>
-                        </p>
-                        <input
-                            bind:this={fileInput}
-                            class="yt-tweaks-file-input"
-                            type="file"
-                            accept="application/json,.json"
-                            tabindex="-1"
-                            onchange={(event) => {
-                                const input = event.currentTarget as HTMLInputElement;
-                                const file = input.files?.[0];
-                                input.value = "";
-                                if (file) handleFile(file);
-                            }}
-                        />
-                        <div class="yt-tweaks-data-actions">
-                            <button
-                                type="button"
-                                class="yt-tweaks-btn yt-tweaks-data-btn"
-                                data-act="import-choose"
-                                bind:this={chooseEl}
-                                onclick={() => fileInput?.click()}
-                            >
-                                <Icon path={UI_ICONS.import} size={14} />
-                                {t("btn.chooseFile")}
-                            </button>
+                        <div class="yt-tweaks-data-mode-switch">
+                            <div class="yt-tweaks-segfield" role="radiogroup" aria-label={t("data.import.mode.label")}>
+                                <div class="yt-tweaks-segtrack">
+                                    <div class="yt-tweaks-seginner">
+                                        <label class="yt-tweaks-segopt" data-act="import-mode-file">
+                                            <input
+                                                type="radio"
+                                                name="yt-import-mode"
+                                                value="file"
+                                                checked={inputMode === "file"}
+                                                onchange={() => switchMode("file")}
+                                            />
+                                            <span class="yt-tweaks-segopt-label has-icon">
+                                                <span class="yt-tweaks-segopt-icon" aria-hidden="true">
+                                                    <Icon path={UI_ICONS.file} size={18} strokeWidth="1.8" />
+                                                </span>
+                                                <span class="yt-tweaks-segopt-stack">
+                                                    <span class="yt-tweaks-segopt-text">
+                                                        {t("data.import.mode.file")}
+                                                    </span>
+                                                </span>
+                                            </span>
+                                        </label>
+                                        <label class="yt-tweaks-segopt" data-act="import-mode-text">
+                                            <input
+                                                type="radio"
+                                                name="yt-import-mode"
+                                                value="text"
+                                                checked={inputMode === "text"}
+                                                onchange={() => switchMode("text")}
+                                            />
+                                            <span class="yt-tweaks-segopt-label has-icon">
+                                                <span class="yt-tweaks-segopt-icon" aria-hidden="true">
+                                                    <Icon path={UI_ICONS.code} size={18} strokeWidth="1.8" />
+                                                </span>
+                                                <span class="yt-tweaks-segopt-stack">
+                                                    <span class="yt-tweaks-segopt-text">
+                                                        {t("data.import.mode.text")}
+                                                    </span>
+                                                </span>
+                                            </span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        {#if step === "error"}
-                            <p
-                                class="yt-tweaks-data-status yt-tweaks-data-status--error"
-                                tabindex="-1"
-                                bind:this={statusEl}
-                                role="alert"
-                            >
-                                {errorText}
-                            </p>
-                        {/if}
-                    {:else if step === "preview" && preview}
-                        <div class="yt-tweaks-import-preview">
-                            <h3 class="yt-tweaks-import-preview-title" tabindex="-1" bind:this={headingEl}>
-                                {t("data.preview.file", { file: preview.fileName })}
-                            </h3>
-                            <ul class="yt-tweaks-data-summary">
-                                <li>{t("data.preview.valid", { n: preview.valid })}</li>
-                                {#if preview.ignored > 0}
-                                    <li>
-                                        {t("data.preview.ignored", { n: preview.ignored })}
-                                        {#if preview.reasons.length > 0}
-                                            <ul class="yt-tweaks-import-reasons">
-                                                {#each preview.reasons as reason (reason)}
-                                                    <li>{reason}</li>
-                                                {/each}
-                                            </ul>
-                                        {/if}
-                                    </li>
-                                {/if}
-                            </ul>
-                            <div class="yt-tweaks-data-actions">
+
+                        {#if inputMode === "file"}
+                            <div class="yt-tweaks-data-file">
+                                <Icon path={UI_ICONS.file} size={16} />
+                                <span class="yt-tweaks-data-file-name">{t("data.import.noFile")}</span>
                                 <button
                                     type="button"
                                     class="yt-tweaks-btn yt-tweaks-btn--sm yt-tweaks-data-btn"
+                                    data-act="import-choose"
+                                    bind:this={chooseEl}
+                                    onclick={() => fileInput?.click()}
+                                >
+                                    {t("btn.chooseFile")}
+                                </button>
+                            </div>
+                            {#if step === "error"}
+                                <p
+                                    class="yt-tweaks-data-status yt-tweaks-data-status--error"
+                                    tabindex="-1"
+                                    bind:this={statusEl}
+                                    role="alert"
+                                >
+                                    <Icon path={UI_ICONS.warning} size={14} />
+                                    <span>{errorText}</span>
+                                </p>
+                            {/if}
+                        {:else}
+                            <textarea
+                                class="yt-tweaks-data-textarea"
+                                rows="6"
+                                spellcheck="false"
+                                aria-label={t("data.import.text.label")}
+                                placeholder={t("data.import.text.placeholder")}
+                                bind:value={importText}
+                                bind:this={textEl}
+                                oninput={onTextInput}></textarea>
+                            <div class="yt-tweaks-data-actions">
+                                <button
+                                    type="button"
+                                    class="yt-tweaks-btn yt-tweaks-btn--secondary yt-tweaks-data-btn"
+                                    data-act="import-check-text"
+                                    onclick={checkText}
+                                >
+                                    <Icon path={UI_ICONS.search} size={14} />
+                                    {t("btn.checkPreview")}
+                                </button>
+                                {#if step === "error"}
+                                    <span
+                                        class="yt-tweaks-pill is-error"
+                                        tabindex="-1"
+                                        bind:this={statusEl}
+                                        role="alert"
+                                    >
+                                        <Icon path={UI_ICONS.warning} size={14} />
+                                        {errorText}
+                                    </span>
+                                {/if}
+                            </div>
+                        {/if}
+                    {:else if step === "preview" && preview}
+                        <div class="yt-tweaks-import-preview">
+                            <div class="yt-tweaks-import-preview-head">
+                                <h3 class="yt-tweaks-import-preview-title" tabindex="-1" bind:this={headingEl}>
+                                    {t("data.preview.title")}
+                                </h3>
+                            </div>
+                            <p class="yt-tweaks-data-preview-source">
+                                {preview.source ?? t("data.preview.source.text")}
+                            </p>
+                            <div class="yt-tweaks-data-pills yt-tweaks-data-summary">
+                                <span class="yt-tweaks-pill is-ok">
+                                    {t("data.preview.validChip", { n: preview.valid })}
+                                </span>
+                                {#if preview.ignored > 0}
+                                    <span class="yt-tweaks-pill is-warn">
+                                        {t("data.preview.ignoredChip", { n: preview.ignored })}
+                                    </span>
+                                {/if}
+                            </div>
+                            {#if preview.reasons.length > 0}
+                                <ul class="yt-tweaks-import-reasons">
+                                    {#each preview.reasons as reason (reason)}
+                                        <li>{reason}</li>
+                                    {/each}
+                                </ul>
+                            {/if}
+                            <div class="yt-tweaks-data-actions">
+                                <button
+                                    type="button"
+                                    class="yt-tweaks-btn yt-tweaks-btn--secondary yt-tweaks-data-btn"
                                     data-act="import-cancel"
                                     onclick={cancelPreview}
                                 >
+                                    <Icon path={UI_ICONS.close} size={14} />
                                     {t("btn.cancel")}
                                 </button>
                                 <button
                                     type="button"
-                                    class="yt-tweaks-btn yt-tweaks-btn--danger yt-tweaks-btn--sm yt-tweaks-data-btn"
+                                    class="yt-tweaks-btn yt-tweaks-btn--primary yt-tweaks-data-btn"
                                     data-act="import-confirm"
                                     onclick={confirmImport}
                                 >
-                                    <Icon path={UI_ICONS.warning} size={14} />
+                                    <Icon path={UI_ICONS.import} size={14} />
                                     {t("data.import.confirm")}
                                 </button>
                             </div>
                         </div>
-                    {:else if step === "success"}
-                        <p
-                            class="yt-tweaks-data-status yt-tweaks-data-status--success yt-tweaks-data-success"
-                            tabindex="-1"
-                            bind:this={statusEl}
-                            role="status"
-                        >
-                            {successText}
-                        </p>
+                    {:else if step === "success" && success}
                         <div class="yt-tweaks-data-actions">
                             <button
                                 type="button"
-                                class="yt-tweaks-btn yt-tweaks-data-btn"
+                                class="yt-tweaks-btn yt-tweaks-btn--secondary yt-tweaks-data-btn"
                                 data-act="import-again"
-                                onclick={() => (step = "idle")}
+                                onclick={resetImport}
                             >
+                                <Icon path={UI_ICONS.import} size={14} />
                                 {t("data.import.again")}
                             </button>
+                            <div
+                                class="yt-tweaks-data-success-chips yt-tweaks-data-success"
+                                role="status"
+                                tabindex="-1"
+                                bind:this={statusEl}
+                            >
+                                <span class="yt-tweaks-pill is-ok">
+                                    <Icon path={UI_ICONS.check} size={12} />
+                                    {t("data.success.appliedChip", { n: success.applied })}
+                                </span>
+                                {#if success.ignored > 0}
+                                    <span class="yt-tweaks-pill is-warn">
+                                        {t("data.preview.ignoredChip", { n: success.ignored })}
+                                    </span>
+                                {/if}
+                            </div>
                         </div>
                     {/if}
                 </div>

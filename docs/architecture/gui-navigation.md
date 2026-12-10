@@ -104,6 +104,51 @@ flowchart TB
   category and scroll position are persisted via `PanelUiState`.
 - A persisted legacy `about` category or unknown id falls back to the start page.
 
+## Data Surface — Backup and Import
+
+```mermaid
+flowchart TB
+  Data["DataSurface.svelte<br/>catbar + two cards"]
+  Export["Sichern card<br/>export-tray header · floppy action · meta rows"]
+  Import["Importieren card<br/>import-tray header · local file/text switch"]
+  Input["idle / error<br/>file row or textarea"]
+  Preview["preview<br/>source · valid/ignored chips · reasons"]
+  Success["success<br/>applied/ignored chips"]
+  Store["store.exportJson / store.importJson"]
+  Layers["applySystemLayers"]
+
+  Data --> Export
+  Data --> Import
+  Import --> Input
+  Input -->|"parse + validate"| Preview
+  Preview -->|"cancel / Escape"| Input
+  Preview -->|"confirm"| Store
+  Store --> Layers
+  Layers --> Success
+  Success -->|"import again"| Input
+```
+
+- The surface keeps two stacked cards. **Sichern** uses the export-tray glyph in the
+  card head, a floppy glyph on `Backup herunterladen`, and three meta rows (app version
+  pill, derived settings count, `file_json` + JSON). Its success chip reads
+  `Backup heruntergeladen` and never repeats the file name.
+- **Importieren** uses the import-tray glyph and a normal description; there is no warning
+  block and no amber header copy. The local **Datei / Text** switch uses native radios and
+  the shared `.yt-tweaks-seg*` styling, but is not `Segmented.svelte` and writes no settings
+  path. The prototype default is Text.
+- File mode shows a file row plus the hidden file input; choosing a file parses immediately.
+  Text mode shows a monospace textarea and a secondary `Vorschau prüfen` action. Invalid
+  input marks the textarea with the danger border/ring and shows the error as a red chip in
+  text mode (inline status in file mode); all error copy says `Inhalt`, never `Datei`.
+- The preview shows the localized `Import-Vorschau` heading, a source line (file name or
+  `Eingefügter Text`), valid/ignored chips, an optional reasons list and a left-aligned
+  16 px action row: secondary `Abbrechen` with the close glyph and primary `Import anwenden`
+  with the import glyph.
+- Success keeps one action row: secondary `Erneut importieren` with the import glyph, a green
+  applied chip with the check glyph and, when present, an amber ignored chip. Focus lands on
+  the preview heading, the error status or the success status; Escape cancels the preview and
+  returns focus to the active input.
+
 ## Info Surface — Details, Status and Changelog
 
 ```mermaid
@@ -641,7 +686,12 @@ flowchart TB
 - Decisions: [ADR 0016 — debounced autosave with session snapshot](../adr/0016-debounced-autosave-with-session-snapshot.md)
 - Design rules: [design-contracts.md](design-contracts.md)
 
-Verified: 2026-12-10 — touch hardening re-verified against `src/lib/gui/App.svelte`,
+Verified: 2026-12-10 — data surface port re-verified against
+`src/lib/gui/shell/DataSurface.svelte`, `src/lib/gui/shell/shell.css`, `src/lib/gui/panel.css`,
+`src/lib/gui/icons.ts`, `src/lib/gui/i18n-translations.ts` and
+`e2e/tests/shell-navigation.spec.ts` (two cards, export-tray/floppy split, local file/text
+switch, preview success/error chips, 16 px action gaps, neutral content error copy); earlier
+2026-12-10 — touch hardening re-verified against `src/lib/gui/App.svelte`,
 `src/lib/gui/shell/pan-scroll.ts`, `src/lib/gui/panel.css`, `src/lib/gui/shell/shell.css` and
 `e2e/tests/touch.spec.ts` (grip-only touch reorder with a 48 px hit area, native horizontal
 swipes with a vertical touch fallback on the chip/segmented tracks, 44 px coarse targets,
