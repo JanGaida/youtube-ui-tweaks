@@ -17,7 +17,14 @@ const GROUPS = [
     {
         id: "promo-hide",
         path: "promo",
-        items: ["hidePremiumBanner", "hideBrandVideoPromo", "hideBigScreenAds", "hideFilmOffers", "hideSuggestedBy"],
+        items: [
+            "hidePremiumBanner",
+            "hideBrandVideoPromo",
+            "hideBigScreenAds",
+            "hideFilmOffers",
+            "hideSuggestedBy",
+            "hideVideoProducts",
+        ],
     },
     {
         id: "shelves",

@@ -22,7 +22,7 @@ test("capture launcher hash + prod build shows the install hint", async ({ page 
 
     const hint = page.locator(HINT);
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText("Prod-Version");
+    await expect(hint).toContainText("Fixture capture requested");
     await expect(hint).toContainText("npm run build:dev && npm run install:dev");
 });
 
