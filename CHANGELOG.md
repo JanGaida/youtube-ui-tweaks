@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.4.1...youtube-ui-tweaks-v1.5.0) (2026-12-10)
+
+
+### Features
+
+* **gui:** port data surface prototype to production ([c88e581](https://github.com/JanGaida/youtube-ui-tweaks/commit/c88e58187dc7f2ebbbc21295d75e8b19e5677467))
+* **gui:** redesign data page with backup and text import ([#37](https://github.com/JanGaida/youtube-ui-tweaks/issues/37)) ([c88e581](https://github.com/JanGaida/youtube-ui-tweaks/commit/c88e58187dc7f2ebbbc21295d75e8b19e5677467))
+* **touch:** touch-friendly controls and real-gesture E2E ([#34](https://github.com/JanGaida/youtube-ui-tweaks/issues/34)) ([42b482b](https://github.com/JanGaida/youtube-ui-tweaks/commit/42b482b54927bb0f7aa93594190ace36eb3fb2e2))
+
+
+### Bug Fixes
+
+* **guide:** own the drawer band and keep the float surface in place ([#36](https://github.com/JanGaida/youtube-ui-tweaks/issues/36)) ([428bdbf](https://github.com/JanGaida/youtube-ui-tweaks/commit/428bdbf70a47a4196c9556c6bf7e75da82302755))
+
 ## [1.4.1](https://github.com/JanGaida/youtube-ui-tweaks/compare/youtube-ui-tweaks-v1.4.0...youtube-ui-tweaks-v1.4.1) (2026-12-09)
 
 
